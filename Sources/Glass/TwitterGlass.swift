@@ -303,7 +303,7 @@ enum TwitterGlass {
     // MARK: - Public API
 
     static func probe() -> Result {
-        if !TerminusAccess.isSupported {
+        if !TerminusAccess.shouldUseTerminus {
             Hotd0g.autoDiscoverCarrier()
         }
         let name = AppCatalog.name(for: bundleID) ?? "X"

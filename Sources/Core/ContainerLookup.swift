@@ -24,26 +24,70 @@ enum ContainerLookup {
     /// reverse-DNS token in the xattr blob, so even a UUID-only container
     /// resolves. The container must have been granted first.
     static func identity(of container: String) -> String? {
+        // iOS 27.2+ replaced the legacy identifier attribute with the identity
+        // attribute on some builds; read the legacy one first where present.
+        // This matches the order WQ Files' cache cleaner uses.
+        if let identifier = xattrText(container, "com.apple.containermanager.identifier") {
+            let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+            if csLooksLikeIdentity(trimmed) { return trimmed }
+        }
+
         let meta = container + "/.com.apple.mobile_container_manager.metadata.plist"
         if let data = try? Hotd0g.readOptional(meta),
            let d = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
-           let bid = d["MCMMetadataIdentifier"] as? String, bid.contains(".") {
+           let bid = d["MCMMetadataIdentifier"] as? String, csLooksLikeIdentity(bid) {
             return bid
         }
         let attr = "com.apple.containermanager.identity"
-        let len = getxattr(container, attr, nil, 0, 0, 0)
-        guard len > 0 else { return nil }
-        var buf = [UInt8](repeating: 0, count: len)
-        guard getxattr(container, attr, &buf, len, 0, 0) == len else { return nil }
-        let data = Data(buf)
+        guard let data = xattrData(container, attr) else { return nil }
         if let d = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
-           let bid = d["MCMMetadataIdentifier"] as? String, bid.contains(".") {
+           let bid = d["MCMMetadataIdentifier"] as? String, csLooksLikeIdentity(bid) {
+            return bid
+        }
+        // iOS 27.2+ stores text lines such as
+        // "identifier: group.com.apple.newsd".
+        if let text = String(data: data, encoding: .utf8),
+           let bid = identityLine(in: text), csLooksLikeIdentity(bid) {
             return bid
         }
         if let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .ascii) {
             return firstReverseDNS(in: text)
         }
         return nil
+    }
+
+    private static func xattrData(_ path: String, _ name: String) -> Data? {
+        let len = getxattr(path, name, nil, 0, 0, 0)
+        guard len > 0, len <= 64 * 1024 else { return nil }
+        var buf = [UInt8](repeating: 0, count: len)
+        guard getxattr(path, name, &buf, len, 0, 0) == len else { return nil }
+        return Data(buf)
+    }
+
+    private static func xattrText(_ path: String, _ name: String) -> String? {
+        guard let data = xattrData(path, name) else { return nil }
+        return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .ascii)
+    }
+
+    private static func csLooksLikeIdentity(_ value: String) -> Bool {
+        value.count >= 3 && value.contains(".") &&
+            !value.contains(where: { $0.isWhitespace }) && !value.contains("/")
+    }
+
+    /// The single `identifier:` line in the containermanager identity blob.
+    /// Multiple different identifiers are refused rather than guessed.
+    private static func identityLine(in text: String) -> String? {
+        var found: String?
+        for raw in text.components(separatedBy: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard line.hasPrefix("identifier:") else { continue }
+            let value = line.dropFirst("identifier:".count)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard csLooksLikeIdentity(value) else { return nil }
+            if let found, found != value { return nil }
+            found = value
+        }
+        return found
     }
 
     /// First reverse-DNS identifier in a blob, skipping the container-manager's

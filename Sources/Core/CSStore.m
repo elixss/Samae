@@ -21,12 +21,28 @@ NSErrorDomain const CSErrorDomain = @"Samae.CSStore";
 // betas. 592 bytes: iOS 27.1, verified against this Duo's store.
 typedef struct {
     uint32_t size;
-    NSUInteger identifier, identifier2, kind, sdk, name, name2, signer, bundleName, placeholder;
+    NSUInteger identifier, identifier2, kind, sdk, name, name2, signer, bundleName, placeholder, container;
 } CSLayout;
 static const CSLayout kLayouts[] = {
-    {608, 0x0c, 0x18, 0x1c, 0x48, 0x78, 0x08, 0x88, 0x148, 0x248},
-    {604, 0x0c, 0x18, 0x1c, 0x48, 0x78, 0x08, 0x88, 0x144, 0x244},
-    {592, 0x0c, 0x14, 0x18, 0x44, 0x74, 0x08, 0x84, 0x140, 0x23c},
+    {608, 0x0c, 0x18, 0x1c, 0x48, 0x78, 0x08, 0x88, 0x148, 0x248, 0x6c},
+    {604, 0x0c, 0x18, 0x1c, 0x48, 0x78, 0x08, 0x88, 0x144, 0x244, 0x6c},
+    {592, 0x0c, 0x14, 0x18, 0x44, 0x74, 0x08, 0x84, 0x140, 0x23c, 0x68},
+};
+// LaunchServices plug-in records, from WQ Files' verified layout table.
+// The 27.3 release uses both app records (above) and these records for
+// extension data containers.
+typedef struct {
+    uint32_t size, bundleID, container;
+} CSPluginLayout;
+static const CSPluginLayout kPluginLayouts[] = {
+    {0x0f4, 0x0c, 0x6c}, {0x0f4, 0x04, 0x6c},
+    {0x134, 0x04, 0x58}, {0x134, 0x00, 0x58},
+    {0x0f0, 0x00, 0x6c}, {0x0f0, 0x04, 0x6c},
+    {0x120, 0x00, 0x58}, {0x120, 0x04, 0x58},
+    {0x118, 0x00, 0x54},
+    {0x104, 0x00, 0x50}, {0x104, 0x04, 0x50},
+    {0x0ec, 0x0c, 0x60},
+    {0x0e8, 0x0c, 0x60},
 };
 static const CSLayout *layoutForSize(uint32_t size) {
     for (size_t i = 0; i < sizeof(kLayouts) / sizeof(kLayouts[0]); ++i)
@@ -171,7 +187,7 @@ static const CSLayout *discoverLayout(NSData *store, CSTables *tables, uint32_t 
     }
     NSUInteger *counts = calloc(fields * 4, sizeof(NSUInteger));
     NSUInteger *holder = counts, *apps = counts + fields, *signers = counts + 2 * fields, *idents = counts + 3 * fields;
-    CSLayout L = { .size = size };
+    CSLayout L = { .size = size, .container = kNoField };
     const CSLayout *result = NULL;
     NSMutableArray<NSNumber *> *users = [NSMutableArray array];
     NSUInteger holderOffset = kNoField;
@@ -291,6 +307,16 @@ static NSString *csField(NSData *store, NSDictionary *strings, NSUInteger body, 
     return field == kNoField ? nil : csRecordText(store, strings, body, field);
 }
 
+// The LaunchServices database writes container paths as /var/... or
+// /private/var/...; Samae's container roots use the /private form.
+static NSString *csDataContainerPath(NSString *path) {
+    if (!path.length) return nil;
+    NSString *p = path;
+    while (p.length > 1 && [p hasSuffix:@"/"]) p = [p substringToIndex:p.length - 1];
+    if ([p hasPrefix:@"/var/"]) p = [@"/private" stringByAppendingString:p];
+    return [p containsString:@"/Data/Application/"] || [p containsString:@"/Data/PluginKitPlugin/"] ? p : nil;
+}
+
 static NSArray<CSAppRecord *> *parseApps(NSData *store, NSMutableString *log) {
     CSTables tables;
     if (!storeTables(store, &tables, log)) return nil;
@@ -315,6 +341,8 @@ static NSArray<CSAppRecord *> *parseApps(NSData *store, NSMutableString *log) {
         if (!identifier.length || [identifier hasSuffix:@".xctrunner"]) continue;
         NSString *bundleName = csRecordText(store, tables.strings, body, L->bundleName);
         NSString *placeholder = csRecordText(store, tables.strings, body, L->placeholder);
+        NSString *dataContainer = L->container == kNoField
+            ? nil : csDataContainerPath(csField(store, tables.strings, body, L->container));
         NSString *parent = placeholder.stringByDeletingLastPathComponent;
         if (![bundleName hasSuffix:@".app"] ||
             ![placeholder.lastPathComponent isEqualToString:@"SerializedPlaceholder.ipa"] ||
@@ -340,6 +368,7 @@ static NSArray<CSAppRecord *> *parseApps(NSData *store, NSMutableString *log) {
         app.name = name.length ? name : identifier;
         app.signer = csField(store, tables.strings, body, L->signer) ?: @"";
         app.containerUUID = parent.lastPathComponent;
+        app.dataContainer = dataContainer;
         app.bundleName = bundleName;
         app.sdkOffset = offset;
         app.sdkMajor = (NSInteger)sdk[0];
@@ -353,6 +382,41 @@ static NSArray<CSAppRecord *> *parseApps(NSData *store, NSMutableString *log) {
     return [apps sortedArrayUsingComparator:^NSComparisonResult(CSAppRecord *a, CSAppRecord *b) {
         return [a.name localizedCaseInsensitiveCompare:b.name];
     }];
+}
+
+// LaunchServices keeps extension data-container paths in separate plug-in
+// records. They are not in the Bundle table, so scan the store for the known
+// record layouts. WQ Files uses the same layouts for its cache cleaner.
+static NSDictionary<NSString *, NSString *> *parsePluginContainers(NSData *store, NSMutableString *log) {
+    CSTables tables;
+    if (!storeTables(store, &tables, log)) return @{};
+    const uint8_t *bytes = store.bytes;
+    NSUInteger length = store.length;
+    NSMutableDictionary<NSString *, id> *map = [NSMutableDictionary dictionary];
+    NSUInteger found = 0;
+    for (NSUInteger offset = 0; offset + 8 + 0x0e8 <= length; offset += 4) {
+        uint32_t size = csReadU32(bytes, offset + 4);
+        const CSPluginLayout *plugin = NULL;
+        for (size_t i = 0; i < sizeof(kPluginLayouts) / sizeof(kPluginLayouts[0]); ++i)
+            if (kPluginLayouts[i].size == size) { plugin = &kPluginLayouts[i]; break; }
+        if (!plugin || offset + 8 + size > length) continue;
+        NSUInteger body = offset + 8;
+        NSString *bid = csRecordText(store, tables.strings, body, plugin->bundleID);
+        NSString *path = csRecordText(store, tables.strings, body, plugin->container);
+        if (!csLooksLikeIdentifier(bid) || !path.length) continue;
+        NSString *normalized = csDataContainerPath(path);
+        if (!normalized || ![normalized containsString:@"/Data/PluginKitPlugin/"]) continue;
+        id existing = map[normalized];
+        if (existing && ![existing isEqual:bid]) map[normalized] = NSNull.null;
+        else if (!existing) map[normalized] = bid;
+    }
+    NSMutableDictionary<NSString *, NSString *> *out = [NSMutableDictionary dictionary];
+    for (NSString *path in map) if ([map[path] isKindOfClass:NSString.class]) {
+        out[path] = map[path];
+        found++;
+    }
+    if (found) CSC(log, @"pc=%lu", (unsigned long)found);
+    return out;
 }
 
 #pragma mark - CoreServicesStore validation
@@ -531,6 +595,7 @@ static NSArray<NSString *> *mappedStoreDirectories(NSMutableString *log) {
     NSMutableString *_log;
     NSString *_storePath;
     NSLock *_lock;
+    NSDictionary<NSString *, NSString *> *_containerBundleIDs;
 }
 
 + (CSStore *)shared {
@@ -550,6 +615,7 @@ static NSArray<NSString *> *mappedStoreDirectories(NSMutableString *log) {
 
 - (NSString *)storePath { return _storePath; }
 - (NSString *)lastLog { return [_log copy]; }
+- (NSDictionary<NSString *, NSString *> *)containerBundleIDs { return _containerBundleIDs ?: @{}; }
 
 + (NSString *)deviceModel {
     char model[64] = {0};
@@ -723,6 +789,11 @@ static NSArray<NSString *> *mappedStoreDirectories(NSMutableString *log) {
             if (error) *error = csErrorCoded(@"E04", 0, NSLocalizedString(@"The cache format does not match a verified layout. Nothing was changed.", nil));
             return nil;
         }
+        NSMutableDictionary<NSString *, NSString *> *containers = [NSMutableDictionary dictionary];
+        for (CSAppRecord *app in apps)
+            if (app.dataContainer.length) containers[app.dataContainer] = app.bundleID;
+        [containers addEntriesFromDictionary:parsePluginContainers(store, _log)];
+        _containerBundleIDs = [containers copy];
         return apps;
     } @finally {
         [_lock unlock];

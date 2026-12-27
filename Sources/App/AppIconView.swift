@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 //  AppIconView.swift
-//  App icons by bundle ID, looked up from the public App Store API and cached
-//  on disk. Apps not on the store (sideloaded) fall back to a letter avatar.
+//  App icons by bundle ID: the system icon API first where appropriate, then
+//  the public App Store API with App Group/extension parent fallback, cached
+//  on disk. Apps with no usable icon fall back to a letter avatar.
 //
 
 import SwiftUI
@@ -37,6 +38,83 @@ enum IconStore {
         var misses = UserDefaults.standard.dictionary(forKey: missKey) as? [String: Double] ?? [:]
         misses[id] = Date().timeIntervalSince1970
         UserDefaults.standard.set(misses, forKey: missKey)
+    }
+
+    private static func save(_ image: UIImage, for id: String) {
+        guard let png = image.pngData() else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? png.write(to: file(id), options: .atomic)
+    }
+
+    /// Bundle ids to try for an icon, closest first. App Groups and extension
+    /// ids are not App Store apps: WQ Files strips a group prefix and climbs
+    /// to the parent app. This keeps the real app icon on those rows instead
+    /// of a letter avatar.
+    private static func candidates(for id: String) -> [String] {
+        var base = id
+        for prefix in ["group.", "systemgroup."] where base.hasPrefix(prefix) {
+            base = String(base.dropFirst(prefix.count))
+            break
+        }
+        var out = [base]
+        var parts = base.split(separator: ".")
+        while parts.count > 3 {
+            parts.removeLast()
+            let parent = parts.joined(separator: ".")
+            if !out.contains(parent) { out.append(parent) }
+        }
+        return out
+    }
+
+    /// The system's own icon API used by Samae's System Apps screen. It can
+    /// answer for installed and built-in apps even when the bundle container
+    /// is outside hotd0g's reach; the App Store remains the fallback.
+    private static func localIcon(for id: String) -> UIImage? {
+        guard id.contains(".") else { return nil }
+        guard let image = SamaeSystemAppIcon(id), image.size.width >= 20, image.size.height >= 20 else {
+            return nil
+        }
+        save(image, for: id)
+        return image
+    }
+
+    private static func localIconChain(_ ids: [String]) -> UIImage? {
+        for id in ids {
+            if let hit = cached(id) { return hit }
+            if let image = localIcon(for: id) { return image }
+        }
+        return nil
+    }
+
+    private static func storeIconChain(_ ids: [String], requested: String) async -> UIImage? {
+        for id in ids {
+            if let hit = cached(id) { return hit }
+            if recentlyMissed(id) { continue }
+            if let image = await fetch(id) {
+                if id != requested { save(image, for: requested) }
+                return image
+            }
+        }
+        return nil
+    }
+
+    static func icon(for id: String) async -> UIImage? {
+        guard id.contains(".") else { return nil }
+        if let hit = cached(id) { return hit }
+        let ids = candidates(for: id)
+        let preferLocal = id.hasPrefix("group.") || id.hasPrefix("systemgroup.")
+            || (ids.first?.hasPrefix("com.apple.") ?? false)
+        if preferLocal {
+            if let image = localIconChain(ids) { return image }
+        }
+        if !recentlyMissed(id) {
+            if let image = await storeIconChain(ids, requested: id) { return image }
+            markMissed(id)
+        }
+        if !preferLocal {
+            if let image = localIconChain(ids) { return image }
+        }
+        return nil
     }
 
     private struct Lookup: Decodable {
@@ -134,9 +212,7 @@ struct AppIconView: View {
         .task(id: bundleID) {
             image = nil
             if let hit = IconStore.cached(bundleID) { image = hit; return }
-            guard bundleID.contains("."), !IconStore.recentlyMissed(bundleID) else { return }
-            if let fetched = await IconStore.fetch(bundleID) { image = fetched }
-            else { IconStore.markMissed(bundleID) }
+            if let fetched = await IconStore.icon(for: bundleID) { image = fetched }
         }
     }
 }

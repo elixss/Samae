@@ -11,10 +11,11 @@ struct LockScreenDesign: Codable, Equatable {
 }
 
 enum DesignError: LocalizedError {
-    case theme, size, image, saved, name
+    case theme, size, image, saved, name, dialerTheme
     var errorDescription: String? {
         switch self {
         case .theme: return L("Choose a ZIP or .passthm with one image per digit, 0–9.")
+        case .dialerTheme: return L("Choose a .passthm, a ZIP, or a folder that contains the dialer key images.")
         case .size: return L("This theme is too large. Use up to 16 MB and 256 entries.")
         case .image: return L("Could not decode or encode a passcode key image.")
         case .saved: return L("A saved passcode theme must contain ten valid key images.")
@@ -124,20 +125,33 @@ enum ThemeImages {
     }
 
     // Never extract archive paths. Only decode a complete, unambiguous digit set.
+    // A keypad theme carries up to four files per key (--mask / --white / -hi-mask
+    // / -hi-white for light/dark and bold). Pick one preferred image per digit
+    // instead of treating the extra variants as a duplicate error.
     static func digits(in bytes: Data) throws -> [Data] {
         guard bytes.count <= 16 * mb else { throw DesignError.size }
         guard let zip = try? Archive(data: bytes, accessMode: .read, pathEncoding: nil) else { throw DesignError.theme }
-        var images: [Int: Data] = [:]
-        var remaining = 24 * mb
-        for (index, entry) in zip.enumerated() {
-            guard index < 256 else { throw DesignError.size }
-            guard entry.type != .symlink else { throw DesignError.theme }
+        // First pick the best entry per digit by name only (no extraction yet).
+        var chosen: [Int: (rank: Int, entry: Entry)] = [:]
+        var seen = 0
+        for entry in zip {
+            seen += 1
+            guard seen <= 512 else { throw DesignError.size }
             guard entry.type == .file, !entry.path.hasPrefix("__MACOSX/") else { continue }
             let file = entry.path as NSString
             guard ["png", "jpg", "jpeg"].contains(file.pathExtension.lowercased()) else { continue }
             let stem = (file.deletingPathExtension as NSString).lastPathComponent
-            guard let digit = digitIndex(stem) else { continue }
-            guard images[digit] == nil else { throw DesignError.theme }
+            guard !stem.hasPrefix("._"), let digit = digitIndex(stem) else { continue }
+            let rank = keypadVariantRank(stem)
+            if let have = chosen[digit], have.rank >= rank { continue }
+            chosen[digit] = (rank, entry)
+        }
+        guard chosen.count == 10 else { throw DesignError.theme }
+        // Then extract only the chosen entries.
+        var images: [Int: Data] = [:]
+        var remaining = 24 * mb
+        for digit in 0...9 {
+            guard let entry = chosen[digit]?.entry else { throw DesignError.theme }
             guard entry.uncompressedSize <= UInt64(min(remaining, 4 * mb)) else { throw DesignError.size }
             var data = Data()
             let checksum = try zip.extract(entry) { chunk in
@@ -150,8 +164,18 @@ enum ThemeImages {
             remaining -= data.count
             images[digit] = try thumbnail(data)
         }
-        guard images.count == 10 else { throw DesignError.theme }
         return (0...9).compactMap { images[$0] }
+    }
+
+    // Preference when a digit has several variant files: an un-suffixed image
+    // (e.g. 0.png) is most explicit, then the normal light "mask" glyph, then the
+    // normal dark "white", then the bold variants. Higher wins.
+    private static func keypadVariantRank(_ stem: String) -> Int {
+        if stem.hasSuffix("--mask") { return 4 }
+        if stem.hasSuffix("--white") { return 3 }
+        if stem.hasSuffix("-hi-mask") { return 2 }
+        if stem.hasSuffix("-hi-white") { return 1 }
+        return 5
     }
 
     static func digitIndex(_ stem: String) -> Int? {

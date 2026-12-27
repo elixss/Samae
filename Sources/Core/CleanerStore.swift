@@ -72,8 +72,10 @@ enum CleanerStore {
     /// `Library/Preferences/<bundleid>.plist` matched against installed ids, then
     /// the longest non-Apple reverse-DNS plist name. The caller grants the
     /// container first, so the on-disk reads succeed here.
-    static func bundleID(forContainer path: String, known: Set<String>) -> String? {
+    static func bundleID(forContainer path: String, known: Set<String>,
+                         lsContainers: [String: String] = [:]) -> String? {
         if let id = containerIdentity(path) { return id }
+        if let id = lsContainers[normalizedContainerPath(path)] { return id }
         let prefs = path + "/Library/Preferences"
         if let names = try? fm.contentsOfDirectory(atPath: prefs) {
             let stems = names.filter { $0.hasSuffix(".plist") }.map { String($0.dropLast(6)) }
@@ -82,6 +84,13 @@ enum CleanerStore {
                                 .max(by: { $0.count < $1.count }) { return guess }
         }
         return nil
+    }
+
+    private static func normalizedContainerPath(_ path: String) -> String {
+        var p = path
+        while p.count > 1 && p.hasSuffix("/") { p.removeLast() }
+        if p.hasPrefix("/var/") { p = "/private" + p }
+        return p
     }
 
     /// The bundle id a data container records for itself: the container metadata
@@ -113,26 +122,68 @@ enum CleanerStore {
     }
 
     /// Display name for a container from its recorded bundle id: the exact id
-    /// (then longer→vendor prefixes) against the LaunchServices store names,
-    /// else a prettified fallback.
+    /// (then longer→vendor prefixes) against the LaunchServices store names.
+    /// Extensions and app groups keep their own label instead of looking like
+    /// duplicate app rows.
     static func resolveName(rawID: String?, uuid: String, kind: CacheKind,
                             lsNames: [String: String]) -> String {
         guard let raw = rawID, let norm = normalizedBundleID(raw) else {
-            return (kind == .appGroups ? "Group " : "App ") + uuid.prefix(8)
+            switch kind {
+            case .appGroups: return "Group " + uuid.prefix(8)
+            case .extensions: return "Extension " + uuid.prefix(8)
+            case .appData: return "App " + uuid.prefix(8)
+            }
         }
+        let isGroup = raw.hasPrefix("group.") || raw.hasPrefix("systemgroup.")
         let labels = norm.split(separator: ".").map(String.init)
         var depth = labels.count
+        var matched: (name: String, depth: Int)?
         while depth >= 2 {
             let prefix = labels.prefix(depth).joined(separator: ".")
-            if let n = lsNames[prefix] { return n }
+            if let n = lsNames[prefix], !n.isEmpty {
+                matched = (n, depth)
+                break
+            }
             depth -= 1
         }
+        if let matched {
+            if isGroup { return matched.name + " (" + L("App Group") + ")" }
+            if matched.depth < labels.count {
+                let suffix = extensionLabel(Array(labels.dropFirst(matched.depth)))
+                if !suffix.isEmpty { return matched.name + " – " + suffix }
+            }
+            return matched.name
+        }
+        if isGroup { return raw }
+        // Extensions whose parent app is absent from the name table still get
+        // the parent-id fallback; the raw bundle id stays in the row detail.
         return IconThemeStore.friendlyName(for: norm)
+    }
+
+    /// "NotificationServiceExtension" -> "Notification Service"; "widget" ->
+    /// "Widget". This mirrors WQ Files' parent-label fallback without showing
+    /// an extension's raw class-like suffix.
+    private static func extensionLabel(_ parts: [String]) -> String {
+        guard let last = parts.last, !last.isEmpty else { return "" }
+        var value = last
+        if value.hasSuffix("Extension"), value.count > "Extension".count {
+            value = String(value.dropLast("Extension".count))
+        }
+        value = value.replacingOccurrences(of: "_", with: " ")
+        var spaced = ""
+        for (index, ch) in value.enumerated() {
+            if index > 0 && ch.isUppercase { spaced.append(" ") }
+            spaced.append(ch)
+        }
+        spaced = spaced.trimmingCharacters(in: .whitespacesAndNewlines)
+        if spaced.isEmpty { spaced = last }
+        return String(spaced.prefix(1)).uppercased() + String(spaced.dropFirst())
     }
 
     static func scanAppCaches(progress: (Int, Int) -> Void = { _, _ in },
                               log: (String) -> Void = { SamaeLog.shared.append("[cleaner] " + $0) }) -> [AppCacheItem] {
         let lsNames = AppCatalog.nameByBundleID()
+        let lsContainers = AppCatalog.containerBundleIDs()
         let known = Set(IconThemeStore.displayNameMap().keys).union(lsNames.keys)
         log("LaunchServices store: \(lsNames.count) app name(s)")
 
@@ -156,16 +207,35 @@ enum CleanerStore {
         var done = 0
         progress(done, total)
 
+        let ownHome = normalizedContainerPath(NSHomeDirectory())
+        let ownGroup = Hotd0g.appGroupRoot.map(normalizedContainerPath)
         var items: [AppCacheItem] = []
         for entry in plan {
             let kind = entry.kind
             let container = kind.root + "/" + entry.uuid
             try? Hotd0g.grant(container)   // one grant covers the subtree
+            let normalized = normalizedContainerPath(container)
+            if normalized == ownHome || (ownGroup != nil && normalized == ownGroup!) {
+                log("\(kind.rawValue): skipping own container \(entry.uuid)")
+                done += 1
+                progress(done, total)
+                continue
+            }
+            // WQ Files refuses containers that are symlinks or have unsafe
+            // ancestry. At least never follow a symlinked container root.
+            var containerStat = stat()
+            if lstat(container, &containerStat) != 0 || (containerStat.st_mode & S_IFMT) != S_IFDIR {
+                log("\(kind.rawValue): skipping non-directory container \(entry.uuid)")
+                done += 1
+                progress(done, total)
+                continue
+            }
             let bytes = kind.targets(container).reduce(0) { $0 + directorySize($1) }
             done += 1
             progress(done, total)
             guard bytes >= minReported else { continue }
-            let rawID = bundleID(forContainer: container, known: known)
+            let rawID = bundleID(forContainer: container, known: known, lsContainers: lsContainers)
+                ?? lsContainers[normalized]
             let name = resolveName(rawID: rawID, uuid: entry.uuid, kind: kind, lsNames: lsNames)
             items.append(AppCacheItem(kind: kind, bundleID: rawID ?? entry.uuid,
                                       displayName: name, container: container, bytes: bytes))
@@ -205,6 +275,8 @@ enum CleanerStore {
     /// Removes everything inside `dir` but keeps `dir` itself.
     private static func purgeContents(_ dir: String) {
         try? Hotd0g.grant(dir)
+        var st = stat()
+        guard lstat(dir, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR else { return }
         guard let children = try? fm.contentsOfDirectory(atPath: dir) else { return }
         for child in children { removeTree(dir + "/" + child) }
     }

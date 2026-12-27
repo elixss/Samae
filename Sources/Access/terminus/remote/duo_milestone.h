@@ -167,7 +167,9 @@ FOUNDATION_EXPORT BOOL krw_duo_remotecall_drag_coefficient(
     krw_log_block_t _Nullable logger, NSError **error);
 
 /// Candidate one-shot batch: drag plus optional wake/backlight-fade changes.
-/// Bit 0 zeroes wake animation; bit 1 zeroes backlight fade. Every selected
+/// Bit 0 zeroes wake animation; bit 1 zeroes backlight fade; bit 2 links the
+/// Camera Control press to the native flashlight (also on iPhone19,4/24B91034,
+/// where it is the only admitted option). Every selected
 /// field is snapshotted, written and compared in SpringBoard, with rollback
 /// on partial failure. The iPhone18,2/24B156 effect awaits device testing.
 FOUNDATION_EXPORT BOOL krw_duo_remotecall_live_batch(

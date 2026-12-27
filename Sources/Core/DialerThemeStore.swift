@@ -187,12 +187,18 @@ enum DialerThemeStore {
             .map { cache.appendingPathComponent($0) }
     }
 
-    /// A representative file for a key's preview (prefer the light "mask" variant).
-    private static func representative(for key: DialerKey, regCode: String, in cache: URL) -> URL? {
+    /// The light ("mask") representative file for a key's preview.
+    private static func representativeLight(for key: DialerKey, regCode: String, in cache: URL) -> URL? {
         let all = files(for: key, regCode: regCode, in: cache)
         return all.first { $0.lastPathComponent.contains("--mask.") }
-            ?? all.first { $0.lastPathComponent.contains("--white.") }
-            ?? all.first
+            ?? all.first { $0.lastPathComponent.contains("-mask.") }
+    }
+
+    /// The dark ("white") representative file for a key's preview.
+    private static func representativeDark(for key: DialerKey, regCode: String, in cache: URL) -> URL? {
+        let all = files(for: key, regCode: regCode, in: cache)
+        return all.first { $0.lastPathComponent.contains("--white.") }
+            ?? all.first { $0.lastPathComponent.contains("-white.") }
     }
 
     // MARK: - Reading current keys
@@ -200,25 +206,30 @@ enum DialerThemeStore {
     struct Snapshot {
         let cache: URL
         let regCode: String
-        /// Current preview PNG per key id (downsized for the grid).
+        /// Current light ("mask" variant) preview PNG per key id (downsized for the grid).
         let previews: [String: Data]
+        /// Current dark ("white" variant) preview PNG per key id.
+        let previewsDark: [String: Data]
     }
 
     static func load(log: (String) -> Void = { _ in }) throws -> Snapshot {
         let cache = try locateCache(log: log)
         let code = regCode(in: cache)
-        var previews: [String: Data] = [:]
-        for key in keys {
-            guard let url = representative(for: key, regCode: code, in: cache),
-                  let data = try? Data(contentsOf: url) else { continue }
+        func thumb(_ url: URL?) -> Data? {
+            guard let url, let data = try? Data(contentsOf: url) else { return nil }
             if let image = UIImage(data: data), let small = Skins.thumbnail(fromImage: image, maxDimension: 160) {
-                previews[key.id] = small
-            } else {
-                previews[key.id] = data
+                return small
             }
+            return data
         }
-        guard !previews.isEmpty else { throw DialerThemeError.cacheEmpty }
-        return Snapshot(cache: cache, regCode: code, previews: previews)
+        var previews: [String: Data] = [:]
+        var previewsDark: [String: Data] = [:]
+        for key in keys {
+            if let d = thumb(representativeLight(for: key, regCode: code, in: cache)) { previews[key.id] = d }
+            if let d = thumb(representativeDark(for: key, regCode: code, in: cache)) { previewsDark[key.id] = d }
+        }
+        guard !previews.isEmpty || !previewsDark.isEmpty else { throw DialerThemeError.cacheEmpty }
+        return Snapshot(cache: cache, regCode: code, previews: previews, previewsDark: previewsDark)
     }
 
     // MARK: - Applying
@@ -231,30 +242,53 @@ enum DialerThemeStore {
     /// image is resized to the existing file's pixel size so the dialpad layout
     /// is preserved. Originals are backed up before the first overwrite.
     @discardableResult
+    /// Backward-compatible: one image set applied to every appearance variant.
     static func apply(images: [String: Data], zoom: CGFloat = 1, log: (String) -> Void = { _ in }) throws -> Int {
-        guard !images.isEmpty else { return 0 }
+        try apply(light: images, dark: [:], zoom: zoom, log: log)
+    }
+
+    /// Writes the light image onto each key's light ("mask") variants and the dark
+    /// image onto its dark ("white") variants, so the themed dialer adapts to the
+    /// system appearance. A key with no dark image reuses its light image (the
+    /// previous single-layer behaviour). Originals are backed up before the first
+    /// overwrite.
+    static func apply(light: [String: Data], dark: [String: Data] = [:],
+                      zoom: CGFloat = 1, log: (String) -> Void = { _ in }) throws -> Int {
+        guard !light.isEmpty || !dark.isEmpty else { return 0 }
         let cache = try locateCache(log: log)
         let code = regCode(in: cache)
         try fm.createDirectory(at: backupDir, withIntermediateDirectories: true)
 
-        // Back up every target before changing any of the cache files.
-        for key in keys where images[key.id] != nil {
+        // Back up every variant of each key we are about to touch.
+        for key in keys where light[key.id] != nil || dark[key.id] != nil {
             for target in files(for: key, regCode: code, in: cache) {
                 try backupIfNeeded(target, log: log)
             }
         }
         var written = 0
-        for key in keys {
-            guard let raw = images[key.id], let picked = UIImage(data: raw) else { continue }
-            let targets = files(for: key, regCode: code, in: cache)
-            guard !targets.isEmpty else { continue }
+        func write(_ raw: Data?, to targets: [URL]) throws {
+            guard let raw, let picked = UIImage(data: raw) else { return }
             for target in targets {
                 let size = pixelSize(of: target) ?? CGSize(width: 100, height: 100)
                 let data = Skins.png(from: picked, size: size, zoom: zoom) ?? raw
                 try Hotd0g.writeCreating(target.path, data)
                 written += 1
             }
-            log("themed key \(key.id) (\(targets.count) variant(s))")
+        }
+        for key in keys {
+            let lightRaw = light[key.id]
+            let darkRaw = dark[key.id] ?? lightRaw        // fall back to the light art
+            guard lightRaw != nil || darkRaw != nil else { continue }
+            let all = files(for: key, regCode: code, in: cache)
+            let darkTargets = all.filter { $0.lastPathComponent.contains("-white.") }
+            // Everything that is not a dark ("white") variant takes the light art:
+            // the light "mask" variants plus any bold or un-suffixed/default glyphs.
+            // With no dark image supplied, darkRaw == lightRaw, so every variant gets
+            // the same image — identical to the previous single-layer behaviour.
+            let lightTargets = all.filter { !$0.lastPathComponent.contains("-white.") }
+            try write(lightRaw, to: lightTargets)
+            try write(darkRaw, to: darkTargets)
+            log("themed key \(key.id)")
         }
         guard written > 0 else { throw DialerThemeError.cacheEmpty }
         return written
@@ -304,6 +338,7 @@ struct DialerThemeLibrary {
 
     struct Design: Codable {
         let images: [String: Data]
+        var imagesDark: [String: Data]? = nil
         let zoom: Double
     }
 
@@ -325,10 +360,15 @@ struct DialerThemeLibrary {
 
     private func validate(_ design: Design) throws {
         let keys = Set(DialerThemeStore.keys.map(\.id))
-        guard !design.images.isEmpty, Set(design.images.keys).isSubset(of: keys),
+        func ok(_ dict: [String: Data]) -> Bool {
+            Set(dict.keys).isSubset(of: keys)
+                && dict.values.reduce(0, { $0 + $1.count }) <= 24 * 1_048_576
+                && dict.values.allSatisfy { !$0.isEmpty && $0.count <= 2 * 1_048_576 && ThemeImages.image($0) != nil }
+        }
+        let dark = design.imagesDark ?? [:]
+        guard (!design.images.isEmpty || !dark.isEmpty),
               (0.1...10).contains(design.zoom),
-              design.images.values.reduce(0, { $0 + $1.count }) <= 24 * 1_048_576,
-              design.images.values.allSatisfy({ !$0.isEmpty && $0.count <= 2 * 1_048_576 && ThemeImages.image($0) != nil })
+              ok(design.images), ok(dark)
         else { throw DesignError.saved }
     }
 

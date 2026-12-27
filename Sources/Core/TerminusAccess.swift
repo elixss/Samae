@@ -9,7 +9,9 @@
 //  adopted as Hotd0g roots so all existing direct-I/O fast paths work without
 //  the carrier/hotd0g XPC route.
 //
-//  iOS 27.3+ and iOS 26 keep the Splork/hotd0g routes in MCMExploit/Hotd0g.
+//  If Terminus cannot open on these builds, `hasFailed` latches and the rest
+//  of the app automatically uses the hotd0g/blobswap + Splork routes from
+//  iOS 27.3+ and iOS 26. A fresh process tries Terminus again.
 //
 
 import Foundation
@@ -19,6 +21,7 @@ enum TerminusAccess {
     private static var running = false
     private static var active = false
     private static var attempted = false
+    private static var hasFailed = false
     private static var status = ""
     private static var roots: [String] = []
 
@@ -28,6 +31,21 @@ enum TerminusAccess {
     static var isActive: Bool {
         condition.lock(); defer { condition.unlock() }
         return active
+    }
+
+    /// True after a Terminus run failed in this process. A successful retry
+    /// clears it and restores Terminus as the preferred route.
+    static var isFallbackActive: Bool {
+        condition.lock(); defer { condition.unlock() }
+        return hasFailed
+    }
+
+    /// The effective route for access checks. Terminus is preferred while it
+    /// is working; once a run fails, all callers must use hotd0g/Splork instead.
+    static var shouldUseTerminus: Bool {
+        guard isSupported else { return false }
+        condition.lock(); defer { condition.unlock() }
+        return !hasFailed
     }
 
     static var statusText: String {
@@ -54,6 +72,7 @@ enum TerminusAccess {
         if Hotd0g.isUnsandboxed {
             condition.lock()
             active = true
+            hasFailed = false
             status = "Unsandboxed build; Terminus not needed"
             condition.unlock()
             return true
@@ -82,8 +101,16 @@ enum TerminusAccess {
             condition.lock()
             running = false
             active = result
+            if result {
+                hasFailed = false
+            } else {
+                hasFailed = true
+            }
             condition.broadcast()
             condition.unlock()
+            if !result {
+                SamaeLog.shared.append("[access] Terminus unavailable; switching to hotd0g/Splork")
+            }
             return result
         }
     }

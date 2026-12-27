@@ -1,44 +1,134 @@
 {
   "versions": [
     {
-      "version": "3.0",
-      "revision": 1,
-      "notes": "# Samae 3.0\n\n## Search\n\n- Search uses the native iOS navigation-bar field, with the system keyboard and clear controls.\n- Search is available in Tools, MobileGestalt, System Tweaks, UIKit, resolution presets, profile switches, and the custom wallpaper catalogue. Existing app pickers and per-app tools use the same field.\n- MobileGestalt search finds built-in options, experimental entries, and saved custom entries. Resolution presets can be searched by device name or pixel dimensions.\n\n## Appearance and Settings\n\n- Settings shows the Samae icon and uses consistent row sizes for Support and App Source. Manual update checks live in **Settings → App Source & Updates**.\n- Cards follow the selected theme by default and support a custom color override. Banners default to 20% opacity and have their own opacity control, and resolution preset rows follow the current theme.\n- **Settings → What’s New** opens the release highlights, full notes, and earlier releases.\n\n## App lists and local data\n\n- App Badges, App Launch Images, App Sound Files, App Caches, and app pickers share a consistent row layout. App Caches is available under Apps. Scans show inline progress and group results by app data, shared app groups, and extensions. Select a category to see its total or clean its results.\n- App Sound Files and App Launch Images scan readable folders first, list matching apps, and let you scan again.\n- Backups has a clearer overview and confirmation before deleting saved originals. Settings can schedule a local reset with or without keeping backups.\n- Test Access shows a plain-language result. Credits identify Facet as huami1314’s project.\n- Transfer Settings and Session Log live in Settings. Session Log also contains the system-log scan and cleanup controls.\n- Software Updates has clearer option groups and fields.\n\n## Wallpapers and Studio\n\n- Studio has a new layout for Morph & Depth, Video Wallpaper, and landscape presets.\n- The wallpaper file picker accepts videos as well as local `.tendies` and ZIP files. Packs can be queued or saved to Vault. Custom feeds are available in Import, and built-in catalogues are available in Cloud.\n- The video loop setting is visible on the Import page. Installed Wallpapers uses a gallery grid. Open a wallpaper to automatically preview its Lock Screen and Home Screen snapshots and save them to Photos.\n- PosterBoard App Data Backup automatically scans the configured PosterBoard container and restores saved data after confirmation. Vault supports deleting selected saved packs together.\n\n## Themes\n\n- Passcode Theme and Dialer Theme share a glass keypad editor with matching artwork controls. Tap a key to pick its image and preview it before applying.\n- Browse searchable online and saved themes in a grid or list. The repository editor opens when needed, and theme imports and single-app edits have their own sections.\n\n## Wallet Card Face and UIKit\n\n- Use the Wallet artwork editor to crop a photo, add multiline text, adjust its size, color, and position, and export the result as a PNG.\n- UIKit shows readable option names and descriptions. The app chooser has search, a global option, and a field for a custom bundle ID.",
+      "version": "3.0.2",
+      "date": "2026-12-27",
+      "notes": "# Samae 3.0.2\n\nAutomatic fallback when Terminus cannot open on iOS 27.0–27.2.1.\n\n## Access\n- If Terminus fails, Samae switches to hotd0g/blobswap file access and Splork's legacy MobileGestalt cache token in the same process. A fresh launch tries Terminus again.\n- File grants, direct I/O, UIKit/CSStore, MobileGestalt, TwitterGlass, Settings, and Test Access all use the effective fallback route. No relaunch or reinstall is required.\n- A failed Terminus run is latched for the process and recorded in Session Log. Test Access retries Terminus, then probes the hotd0g carrier, XPC connection, Splork token, and representative system paths.\n- If automatic carrier discovery also fails, Settings → Access falls back to the folder picker for **On My iPhone**.\n\n## Builds\n- New `scripts/build-ipa.sh` packages a Release IPA, ad-hoc signs the widget and app with their entitlements, and verifies the signatures.\n- Rebuilds reuse DerivedData with incremental Swift compilation; the index store and dSYM generation are off by default. The first cold build still compiles everything.\n- GitHub Actions restores and saves DerivedData plus Xcode shared module caches and uses the shared build script.",
       "items": [
         {
-          "icon": "magnifyingglass",
-          "title": "Native search",
-          "detail": "Use the native iOS search field to find options in Tools, MobileGestalt, UIKit, and more."
+          "icon": "key.horizontal.fill",
+          "title": "Automatic Terminus fallback",
+          "detail": "If Terminus fails on iOS 27.0–27.2.1, Samae switches to hotd0g/Splork automatically in the same process."
         },
         {
-          "icon": "paintpalette.fill",
-          "title": "Cards and banners follow your theme",
-          "detail": "Cards use the selected theme until you choose a custom color. Adjust banner opacity in Appearance & Themes."
+          "icon": "stethoscope",
+          "title": "Clearer access checks",
+          "detail": "Test Access retries Terminus, then checks the hotd0g carrier, Splork token, and representative system paths."
+        },
+        {
+          "icon": "hammer.fill",
+          "title": "Faster rebuilds",
+          "detail": "Reusable DerivedData, incremental Swift compilation, cached CI builds, and ad-hoc signed IPAs."
+        }
+      ]
+    },
+    {
+      "version": "3.0.1",
+      "date": "2026-12-27",
+      "notes": "# Samae 3.0.1\n\nFollow-up fixes and polish on the 3.0 release.\n\n## Wallpapers\n- Installed Wallpapers resolves the newest versioned PosterBoard snapshot (no more hard-coded `versions/0`) and can save or share the `Original.heic` / background HEIC files.\n- Cloud gallery's **Camlo Official** channel loads directly from the public Camlo wallpaper repo again — alongside CAPlayground, Nugget and the 6 built-in landscapes.\n\n## Apps & Access\n- App Caches now shows real app names and icons (from the LaunchServices records) instead of UUIDs; extension and App Group rows are labelled.\n- hotd0g no longer requires the Siri entitlement; iOS 27.3 App Group limits documented.\n\n## Languages\n- The new Wallpapers, Studio, Cloud and Settings screens are now fully translated across all 13 languages.\n\n## Builds\n- CI builds with Xcode 27.1; manual Build IPA runs take a version and can create/update the GitHub release.",
+      "items": [
+        {
+          "icon": "icloud.and.arrow.down",
+          "title": "Camlo Official gallery fixed",
+          "detail": "Official packs load from the public Camlo repo again, with CAPlayground and Nugget alongside."
+        },
+        {
+          "icon": "app.badge",
+          "title": "Real app names & icons in Caches",
+          "detail": "App Caches resolves names and icons from LaunchServices instead of showing UUIDs."
+        },
+        {
+          "icon": "photo.on.rectangle.angled",
+          "title": "Versioned snapshots & HEIC",
+          "detail": "Installed Wallpapers reads the newest snapshot and can save/share the HEIC originals."
+        },
+        {
+          "icon": "globe",
+          "title": "Localization",
+          "detail": "The new Wallpapers, Studio, Cloud and Settings screens are fully translated across all 13 languages."
+        }
+      ]
+    },
+    {
+      "version": "3.0",
+      "date": "2026-12-26",
+      "notes": "# Samae 3.0\n\nThe biggest release yet — a new wallpaper engine, a kernel file-access path, and a full redesign.\n\n## Access\n- **Terminus**: automatic full file access on iOS 27.0–27.2.1 via ANE kernel read/write, issuing sandbox tokens for `/` and `/private/var` and covering the MobileGestalt cache with no carrier folder. iOS 27.3–27.4 beta 1 keeps the hotd0g automatic-carrier route.\n\n## Wallpapers & Studio\n- **Samae Studio**: build depth & morph wallpapers from photos and turn videos into motion Lock Screens, with a CAML compiler, a live 120Hz `.ca` preview, 3D gyro parallax, day/night and particle effects.\n- **Cloud gallery**: browse and apply `.tendies` packs from CAPlayground, Nugget and Camlo channels, plus 6 built-in landscape presets.\n- **Tendies Vault** and an **Installed Wallpapers** manager (gallery grid, Lock/Home snapshots, PosterBoard app-data backup).\n\n## Tools\n- New **System Apps** tool (open hidden system apps or add them to the Home Screen) and **Shortcut Options** (WebClip shortcut banners & App Clip flags).\n- Native iOS **search** across Tools, MobileGestalt, UIKit, System Tweaks, resolution presets and catalogues.\n- **Wallet Card Face** artwork editor and a **UIKit** per-app tool.\n\n## Design\n- Redesigned tabs (Tools / Apps / Wallpapers / Themes) and Settings; cards and banners follow the selected theme; What's New lives in Settings.",
+      "items": [
+        {
+          "icon": "key.horizontal.fill",
+          "title": "Terminus full file access",
+          "detail": "Automatic kernel read/write access on iOS 27.0–27.2.1, no carrier folder needed."
         },
         {
           "icon": "photo.stack.fill",
-          "title": "Studio and wallpaper import",
-          "detail": "Start a morph, depth, or video wallpaper in Studio. Import packs into the apply queue or save them to Vault."
+          "title": "Samae Studio",
+          "detail": "Depth, morph and video wallpapers with a live 120Hz preview, 3D gyro, day/night and particles."
         },
+        {
+          "icon": "icloud",
+          "title": "Cloud wallpaper gallery",
+          "detail": "Browse and apply .tendies packs from CAPlayground, Nugget and Camlo, plus built-in landscapes."
+        },
+        {
+          "icon": "square.grid.2x2",
+          "title": "System Apps & Shortcut Options",
+          "detail": "Open hidden system apps, and manage WebClip shortcut banners and App Clip flags."
+        },
+        {
+          "icon": "magnifyingglass",
+          "title": "Native search",
+          "detail": "Search across Tools, MobileGestalt, UIKit, System Tweaks and catalogues."
+        },
+        {
+          "icon": "paintbrush.fill",
+          "title": "Full redesign",
+          "detail": "New Tools/Apps/Wallpapers/Themes tabs and Settings, with theme-following cards and banners."
+        }
+      ]
+    },
+    {
+      "version": "2.9",
+      "date": "2026-12-24",
+      "notes": "# Samae 2.9\n\n- MobileGestalt tool expanded with more capability keys and handling fixes.\n- PosterBoard container groundwork (PosterStore) for the new wallpaper pipeline.\n- Interface and theme refinements, plus language updates.\n\n_(Shipped as part of the 3.0 development line; the public build went 2.8 → 3.0.)_",
+      "items": [
+        {
+          "icon": "cpu",
+          "title": "MobileGestalt expansion",
+          "detail": "More capability keys and handling fixes, plus PosterBoard groundwork."
+        }
+      ]
+    },
+    {
+      "version": "2.8",
+      "date": "2026-12-24",
+      "notes": "# Samae 2.8\n\n- **Wallet Card Face** editor — crop a photo, add text, and export a Wallet pass image.\n- New **CarPlay wallpaper** tool.\n- Shared **Passcode & Dialer keypad** theme editor.\n- MobileGestalt moved onto a dedicated **cache-token access** path (CacheTokenAccess).\n- Status bar override backup and restore.\n- Credit for PR #39 — SpringBoard Liquid Glass domain mirroring.",
+      "items": [
         {
           "icon": "creditcard.fill",
-          "title": "Wallet artwork editor",
-          "detail": "Crop a photo, add multiline text, and preview your design before exporting it as a PNG."
+          "title": "Wallet Card Face editor",
+          "detail": "Crop a photo, add text and export a Wallet pass image."
         },
         {
-          "icon": "square.on.square.dashed",
-          "title": "Easier UIKit options and app selection",
-          "detail": "Search readable options and choose a system app, an installed app, all apps, or a custom bundle ID."
-        },
-        {
-          "icon": "gearshape.fill",
-          "title": "App lists, backups, and settings",
-          "detail": "Browse cache results for app data, shared app groups, and extensions. Settings can reset local data while keeping backups."
+          "icon": "car.fill",
+          "title": "CarPlay wallpaper",
+          "detail": "New tool to set a CarPlay wallpaper."
         },
         {
           "icon": "circle.grid.3x3.fill",
-          "title": "Passcode and Phone keypad previews",
-          "detail": "Tap a key to choose an image and see it in the keypad preview."
+          "title": "Keypad theme editor",
+          "detail": "Shared glass keypad editor for Passcode and Dialer themes."
+        }
+      ]
+    },
+    {
+      "version": "2.7.1",
+      "date": "2026-12-22",
+      "notes": "# Samae 2.7.1\n\n- Maintenance update over 2.7: stability and localization fixes.",
+      "items": [
+        {
+          "icon": "wrench.and.screwdriver",
+          "title": "Maintenance",
+          "detail": "Stability and localization fixes over 2.7."
         }
       ]
     },

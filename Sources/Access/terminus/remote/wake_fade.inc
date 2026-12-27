@@ -9,6 +9,9 @@
 enum {
     RCDuoLiveZeroWake = 1u << 0,
     RCDuoLiveZeroFade = 1u << 1,
+    RCDuoLiveCameraFlashlight = 1u << 2,
+    RCDuoLiveWakeFadeMask = RCDuoLiveZeroWake | RCDuoLiveZeroFade,
+    RCDuoLiveAllMask = RCDuoLiveWakeFadeMask | RCDuoLiveCameraFlashlight,
     RCDuoWakeMaxEntries = 16,
 };
 
@@ -40,7 +43,10 @@ typedef struct {
 } RCDuoWakeState;
 
 static BOOL RCDuoWakePointer(uint64_t value) {
-    return value > UINT64_C(0x100000000) && value <= kDuoUserVAMask;
+    // A19 heap pointers carry an MTE tag in the top byte. Keep the tag in the
+    // value that is passed on; only the range check ignores it.
+    uint64_t address = value & UINT64_C(0x00ffffffffffffff);
+    return address > UINT64_C(0x100000000) && address <= kDuoUserVAMask;
 }
 
 static BOOL RCDuoWakeCall(RCDuoWakeState *state, uint64_t function,
@@ -156,7 +162,7 @@ static BOOL RCDuoWakeFindIvar(RCDuoWakeState *state, uint64_t object,
                        &size, @"wake/fade instance size", error)) return NO;
     if (size < 16 || size > 0x10000 || offset == 0 ||
         (offset & 7) != 0 || offset > size - 8 ||
-        object + offset > kDuoUserVAMask) {
+        !RCDuoWakePointer(object + offset)) {
         if (error) *error = RCError(179,
             [NSString stringWithFormat:@"unsafe SpringBoard ivar %s layout", name]);
         return NO;
@@ -231,17 +237,12 @@ static BOOL RCDuoWakeRestore(RCDuoWakeState *state, NSError **error) {
     return allRestored;
 }
 
-static BOOL RCDuoApplyWakeFade(RCDuoPACSigner *signer,
-                               uint64_t targetThread, uint64_t originalOptions,
-                               mach_port_t exceptionPort,
-                               RCDuoExceptionMessage *pending,
-                               BOOL *pendingActive, uint32_t mask,
-                               RCDuoWakeState *state,
-                               krw_log_block_t logger, NSError **error) {
-    if (!state || !mask || (mask & ~(RCDuoLiveZeroWake | RCDuoLiveZeroFade))) {
-        if (error) *error = RCError(178, @"invalid wake/fade selection");
-        return NO;
-    }
+static BOOL RCDuoWakePrepare(RCDuoPACSigner *signer,
+                             uint64_t targetThread, uint64_t originalOptions,
+                             mach_port_t exceptionPort,
+                             RCDuoExceptionMessage *pending,
+                             BOOL *pendingActive, RCDuoWakeState *state,
+                             krw_log_block_t logger, NSError **error) {
     // The caller supplies a freshly zero-initialized state so ARC-managed
     // block fields are never cleared with raw memset.
     state->call = (RCDuoDragCallContext){
@@ -296,6 +297,23 @@ static BOOL RCDuoApplyWakeFade(RCDuoPACSigner *signer,
     uint64_t spillArgs[1] = {state->scratch};
     if (!RCDuoWakeCall(state, state->setjmpFn, spillArgs, 1, constants,
                        10, NULL, @"wake/fade constants", error)) return NO;
+    return YES;
+}
+
+static BOOL RCDuoApplyWakeFade(RCDuoPACSigner *signer,
+                               uint64_t targetThread, uint64_t originalOptions,
+                               mach_port_t exceptionPort,
+                               RCDuoExceptionMessage *pending,
+                               BOOL *pendingActive, uint32_t mask,
+                               RCDuoWakeState *state,
+                               krw_log_block_t logger, NSError **error) {
+    if (!state || !mask || (mask & ~RCDuoLiveWakeFadeMask)) {
+        if (error) *error = RCError(178, @"invalid wake/fade selection");
+        return NO;
+    }
+    if (!RCDuoWakePrepare(signer, targetThread, originalOptions,
+                          exceptionPort, pending, pendingActive, state,
+                          logger, error)) return NO;
 
     uint64_t managerClass = 0, lockManager = 0, controller = 0;
     uint64_t sharedSel = 0, ctrlSel = 0, fetchSel = 0;

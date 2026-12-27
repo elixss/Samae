@@ -176,6 +176,18 @@ private enum PBRoleIndexPruner {
 
 // MARK: - Clean-Room Thumbnail Renderer & Disk Cache
 
+actor InstalledPosterThumbnails {
+    static let shared = InstalledPosterThumbnails()
+
+    func data(for poster: SystemPosterRecord) -> Data? {
+        guard !Task.isCancelled else { return nil }
+        return SamaePosterThumbRenderer.thumbnailData(
+            for: URL(fileURLWithPath: poster.bundlePath, isDirectory: true),
+            modifiedAt: poster.updatedAt
+        )
+    }
+}
+
 private enum SamaePosterThumbRenderer {
     nonisolated private static let maxPixelSize = 520
 
@@ -211,6 +223,7 @@ private enum SamaePosterThumbRenderer {
 
         var scoredCandidates: [(score: Int, size: Int, url: URL)] = []
         for case let fileURL as URL in enumerator {
+            guard !Task.isCancelled else { return nil }
             let ext = fileURL.pathExtension.lowercased()
             guard allowedExtensions.contains(ext) else { continue }
             guard let vals = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
@@ -266,7 +279,6 @@ struct SystemPosterRecord: Identifiable, Equatable, Sendable {
     let slot: SamaePosterSlot
     let isSamaeOrigin: Bool
     let updatedAt: Date
-    let previewJPEG: Data?
 }
 
 @MainActor
@@ -358,11 +370,6 @@ final class SystemPosterStore: ObservableObject {
                             ?? Self.readPosterTitle(in: bundleURL)
                             ?? PBProviderCatalog.defaultLabel(for: providerID, isSamae: isSamae)
 
-                        let previewJPEG = SamaePosterThumbRenderer.thumbnailData(
-                            for: bundleURL,
-                            modifiedAt: modifiedAt
-                        )
-
                         output.append(SystemPosterRecord(
                             id: "\(slot.rawValue)::\(providerID)::\(uuid)",
                             uuid: uuid,
@@ -375,8 +382,7 @@ final class SystemPosterStore: ObservableObject {
                             dataStoreRoot: storeRootURL.path,
                             slot: slot,
                             isSamaeOrigin: isSamae,
-                            updatedAt: modifiedAt,
-                            previewJPEG: previewJPEG
+                            updatedAt: modifiedAt
                         ))
                     }
                 }

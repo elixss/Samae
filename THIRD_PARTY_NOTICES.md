@@ -16,6 +16,8 @@ Samae incorporates ideas, protocols, or code adapted from the following open-sou
   - https://github.com/huami1314/GestaltX
 - **worse_query** — `Taj C` (`forcequitOS`), App Group container query and legacy symlink technique, licensed under **GPL-3.0**.
   - https://github.com/forcequitOS/worse_query
+- **WQ Files** — `kolbicz`, LaunchServices container/name lookup, app icon fallback, and cache-cleaner reference, licensed under **GPL-3.0**.
+  - https://github.com/kolbicz/WQFiles
 - **blobswap** — `roooot` / `ruter`, carrier-bookmark FileProvider identifier forging, licensed under **GPL-3.0**.
   - https://github.com/rooootdev/blobswap
 - **NeoSpring** — `rooootdev`, `neonmodder123`, `skadz108`, adapted via GestaltX, licensed under **GPL-3.0**.

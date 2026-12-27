@@ -887,6 +887,8 @@ struct KeypadArtworkPreview: View {
     let images: [String: Data]
     let zoom: CGFloat
     var editedKeys: Set<String>? = nil
+    /// When true, render the card on a light surface (for previewing Light-mode dialer art).
+    var lightBackground: Bool = false
     let chooseImage: (String) -> Void
 
     @AppStorage(AppThemeStore.key) private var themeID = "default"
@@ -922,18 +924,18 @@ struct KeypadArtworkPreview: View {
                 .environment(\.layoutDirection, .leftToRight)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(lightBackground ? .black : .white)
         .padding(20)
         .frame(maxWidth: 360)
         .background {
             let shape = RoundedRectangle(cornerRadius: 28)
             let accent = AppThemeStore.theme(for: themeID).accent
-            shape.fill(Color(white: 0.09))
-                .overlay { shape.fill(.linearGradient(colors: [accent.opacity(0.22), .clear],
+            shape.fill(lightBackground ? Color(white: 0.96) : Color(white: 0.09))
+                .overlay { shape.fill(.linearGradient(colors: [accent.opacity(lightBackground ? 0.12 : 0.22), .clear],
                                                        startPoint: .topLeading, endPoint: .bottomTrailing)) }
-                .overlay { shape.strokeBorder(.white.opacity(0.12)) }
+                .overlay { shape.strokeBorder((lightBackground ? Color.black : Color.white).opacity(0.12)) }
         }
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, lightBackground ? .light : .dark)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 4)
     }

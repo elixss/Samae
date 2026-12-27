@@ -91,12 +91,14 @@ final class AppModel: ObservableObject {
     var cardsRoot: String? { CardStore.shared.cardsRoot }
     var accessMethod: String { CardStore.shared.accessMethod }
     var hasCarrier: Bool { carrierPath != nil }
-    var isTerminusMode: Bool { TerminusAccess.isSupported }
+    /// The effective route. This flips to false after Terminus fails, so the
+    /// Settings screen offers the hotd0g fallback instead of another dead end.
+    var isTerminusMode: Bool { TerminusAccess.shouldUseTerminus }
     /// Full file access. The mobile-only helper is reported separately so it
     /// cannot make system paths look available before Terminus runs.
     var accessReady: Bool {
         if Hotd0g.isUnsandboxed { return true }
-        if TerminusAccess.isSupported {
+        if TerminusAccess.shouldUseTerminus {
             if Hotd0g.usesMobileHelperOn17PM {
                 return Hotd0g.hasTokenCoverage(for: "/Applications") &&
                     Hotd0g.hasTokenCoverage(for: "/private/var")
@@ -108,7 +110,7 @@ final class AppModel: ObservableObject {
     }
     var carrierDetail: String {
         if Hotd0g.isUnsandboxed { return L("Full access — no sandbox") }
-        if TerminusAccess.isSupported {
+        if TerminusAccess.shouldUseTerminus {
             if Hotd0g.usesMobileHelperOn17PM {
                 if accessReady { return L("Terminus kernel access") }
                 if Hotd0g.mobileHelperReady { return L("Mobile files via hotd0g") }
@@ -142,11 +144,11 @@ final class AppModel: ObservableObject {
         SamaeLog.shared.append("[app] signing: " + Hotd0g.signingSummary())
         // Freeze the "no sandbox" probe before Terminus grants broad tokens.
         let unsandboxed = Hotd0g.isUnsandboxed
-        if TerminusAccess.isSupported {
+        if TerminusAccess.shouldUseTerminus {
             if Hotd0g.usesMobileHelperOn17PM {
                 SamaeLog.shared.append("[access] 17PM/24B156: hotd0g for mobile-user files; Terminus for system paths and Animation Speed")
             } else {
-                SamaeLog.shared.append("[access] Terminus mode (iOS 27.0–27.2.1, build 24A/24B); hotd0g/Splork is reserved for 27.3+")
+                SamaeLog.shared.append("[access] Terminus preferred (iOS 27.0–27.2.1, build 24A/24B); automatic hotd0g/Splork fallback is enabled")
             }
             needsCarrier = false
             carrierError = nil
@@ -164,56 +166,77 @@ final class AppModel: ObservableObject {
                     + L(". The mobile file helper refuses that mismatch (4097). Re-sign with a matching App ID or wildcard profile.")
             }
         } else {
-            // Restore/auto-discover the carrier before the MobileGestalt token:
-            // Splork's 27.3+ App Group race gets its parent grant through the
-            // carrier/Photos route.
-            carrierPath = Hotd0g.restoreCarrier()
-            if carrierPath == nil {
-                let found = await Task.detached { Hotd0g.autoDiscoverCarrier() }.value
-                if found, Hotd0g.carrierHasFpid {
-                    carrierPath = Hotd0g.restoreCarrier() ?? L("Automatic (On My iPhone)")
-                }
-            }
-            SamaeLog.shared.append("[access] carrier status: \(Hotd0g.carrierStatus())")
-            if let carrierPath = carrierPath {
-                SamaeLog.shared.append("[access] carrier folder: \(carrierPath)")
-            } else {
-                SamaeLog.shared.append("[access] no carrier folder yet; choose one under On My iPhone")
-            }
-            // MobileGestalt token: latest Splork (legacy Caches symlink on <= 27.2,
-            // LiveContainer-protected App Group race on 27.3+). Tokens die with
-            // the process, so this runs on every launch.
-            let mcmToken = await Task.detached(priority: .userInitiated) {
-                MCMExploit.acquireAutoToken()
-            }.value
-            SamaeLog.shared.append("[access] MobileGestalt: \(MCMExploit.statusDetail)")
-            if mcmToken {
-                SamaeLog.shared.append("[access] MobileGestalt token active for \(MCMExploit.defaultTarget)")
-            }
-            needsCarrier = carrierPath == nil && !unsandboxed && !Hotd0g.hasBroadToken
-            if Hotd0g.bundleMismatch() {
-                let appID = Hotd0g.signingAppIdentifier
-                let bundleID = Bundle.main.bundleIdentifier ?? "?"
-                SamaeLog.shared.append("[app] the signature application-identifier \(appID) does not match bundle \(bundleID); siriactionsd will refuse XPC (4097)")
-                alertMessage = L("This build's signature uses application-identifier ") + appID
-                    + L(", but the bundle ID is ") + bundleID
-                    + L(". The helper service refuses that mismatch (4097). Re-sign with a provisioning profile whose App ID matches the bundle ID (or a wildcard). The MobileGestalt token only covers the MobileGestalt cache; Library tools need the matching signature.")
-            }
+            await prepareHotd0gAccess()
+            reportSigningMismatchIfNeeded()
         }
         if !deferTerminusForAnimation || Hotd0g.usesMobileHelperOn17PM {
             await rescan(showSpinner: cards.isEmpty)
         }
         await runSelfTestIfNeeded()
         await runSamaeSelfTestIfNeeded()
+        if ProcessInfo.processInfo.arguments.contains("--camera-flashlight"),
+           samae_camera_flashlight_supported(),
+           !samae_animation_speed_requires_reboot() {
+            // Development launch: same path as the Camera Control tool.
+            let failure: String? = await Task.detached(priority: .userInitiated) {
+                var error: NSString?
+                return samae_camera_flashlight_apply(1.0, &error)
+                    ? nil : ((error as String?) ?? "unknown error")
+            }.value
+            SamaeLog.shared.append("[camera-flashlight] " + (failure ?? "observer registered"))
+        }
         if ProcessInfo.processInfo.environment["FACET_RESPRING"] != nil {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             respring()
         }
     }
 
+    /// Restores/auto-discovers the carrier before the MobileGestalt token:
+    /// Splork's 27.3+ App Group race gets its parent grant through the
+    /// carrier/Photos route. This is also the automatic route after Terminus
+    /// fails on iOS 27.0–27.2.1.
+    private func prepareHotd0gAccess() async {
+        carrierPath = Hotd0g.restoreCarrier()
+        if carrierPath == nil {
+            let found = await Task.detached { Hotd0g.autoDiscoverCarrier() }.value
+            if found, Hotd0g.carrierHasFpid {
+                carrierPath = Hotd0g.restoreCarrier() ?? L("Automatic (On My iPhone)")
+            }
+        }
+        SamaeLog.shared.append("[access] carrier status: \(Hotd0g.carrierStatus())")
+        if let carrierPath {
+            SamaeLog.shared.append("[access] carrier folder: \(carrierPath)")
+        } else {
+            SamaeLog.shared.append("[access] no carrier folder yet; choose one under On My iPhone")
+        }
+        // MobileGestalt token: latest Splork (legacy Caches symlink on <= 27.2,
+        // LiveContainer-protected App Group race on 27.3+). Tokens die with
+        // the process, so this runs on every launch and after a Terminus fallback.
+        let mcmToken = await Task.detached(priority: .userInitiated) {
+            MCMExploit.acquireAutoToken()
+        }.value
+        SamaeLog.shared.append("[access] MobileGestalt: \(MCMExploit.statusDetail)")
+        if mcmToken {
+            SamaeLog.shared.append("[access] MobileGestalt token active for \(MCMExploit.defaultTarget)")
+        }
+        needsCarrier = carrierPath == nil && !Hotd0g.isUnsandboxed && !Hotd0g.hasBroadToken
+    }
+
+    private func reportSigningMismatchIfNeeded() {
+        guard Hotd0g.bundleMismatch() else { return }
+        let appID = Hotd0g.signingAppIdentifier
+        let bundleID = Bundle.main.bundleIdentifier ?? "?"
+        SamaeLog.shared.append("[app] the signature application-identifier \(appID) does not match bundle \(bundleID); siriactionsd will refuse XPC (4097)")
+        alertMessage = L("This build's signature uses application-identifier ") + appID
+            + L(", but the bundle ID is ") + bundleID
+            + L(". The helper service refuses that mismatch (4097). Re-sign with a provisioning profile whose App ID matches the bundle ID (or a wildcard). The MobileGestalt token only covers the MobileGestalt cache; Library tools need the matching signature.")
+    }
+
     /// Starts the automatic Terminus route. The full run can download the
-    /// exact kernelcache and take seconds, so it never blocks the UI. Explicit
-    /// user retries use `retry: true`; the launch path tries once per process.
+    /// exact kernelcache and take seconds, so it never blocks the UI. If it
+    /// fails on iOS 27.0–27.2.1, the same process immediately switches to the
+    /// automatic hotd0g carrier + Splork fallback. Explicit retries use
+    /// `retry: true`; the launch path tries once per process.
     func startTerminus(retry: Bool = false) {
         guard TerminusAccess.isSupported else { return }
         if isStartingTerminus { return }
@@ -224,15 +247,21 @@ final class AppModel: ObservableObject {
         }
         isStartingTerminus = true
         terminusStatus = L("Starting Terminus…")
-        Task.detached(priority: .userInitiated) {
-            let ok = TerminusAccess.ensureAccess(retry: retry)
-            let status = TerminusAccess.statusText
-            await MainActor.run {
-                self.isStartingTerminus = false
-                self.terminusActive = ok
-                self.terminusStatus = status
+        Task { [weak self] in
+            let outcome = await Task.detached(priority: .userInitiated) {
+                let ok = TerminusAccess.ensureAccess(retry: retry)
+                return (ok, TerminusAccess.statusText)
+            }.value
+            guard let self else { return }
+            self.isStartingTerminus = false
+            self.terminusActive = outcome.0
+            self.terminusStatus = outcome.1
+            SamaeLog.shared.append("[access] Terminus: \(outcome.1)")
+            if outcome.0 {
                 self.needsCarrier = false
-                SamaeLog.shared.append("[access] Terminus: \(status)")
+            } else if TerminusAccess.isFallbackActive {
+                await self.prepareHotd0gAccess()
+                self.reportSigningMismatchIfNeeded()
             }
         }
     }
@@ -260,13 +289,20 @@ final class AppModel: ObservableObject {
         isTestingAccess = true
         Task.detached(priority: .userInitiated) {
             func badge(_ ok: Bool) -> String { ok ? "\u{2705}" : "\u{274C}" }
-            let terminusMode = TerminusAccess.isSupported
+            let terminusBuild = TerminusAccess.isSupported
             var terminusOK = false
             var terminusStatus = ""
-            if terminusMode {
+            if terminusBuild {
                 terminusOK = TerminusAccess.ensureAccess(retry: true)
                 terminusStatus = TerminusAccess.statusText
             }
+            // If that failed on 27.0–27.2.1, prepare the same automatic
+            // hotd0g/Splork fallback used by the launch path before probing it.
+            if TerminusAccess.isFallbackActive {
+                _ = Hotd0g.autoDiscoverCarrier()
+                _ = MCMExploit.acquireAutoToken()
+            }
+            let terminusMode = TerminusAccess.shouldUseTerminus
             var sections: [String] = []
             var checks: [AccessCheckReport.Check] = []
             func check(_ title: String, _ status: AccessCheckReport.Status, _ detail: String = "") {
@@ -290,6 +326,14 @@ final class AppModel: ObservableObject {
                     sections.append("   " + L("Covered roots: ") + roots.joined(separator: ", "))
                 }
             } else {
+                if terminusBuild {
+                    check(L("Terminus access"), .unavailable, terminusStatus)
+                    sections.append("")
+                    sections.append("\u{1F9E0} " + L("Terminus (iOS 27.0–27.2.1)"))
+                    sections.append("   " + badge(false) + " " + L("Kernel read/write and sandbox tokens"))
+                    if !terminusStatus.isEmpty { sections.append("   " + terminusStatus) }
+                }
+
                 // --- Carrier (blobswap) ---
                 let carrier = Hotd0g.carrierStatus()
                 let carrierSet = (carrier["set"] as? NSNumber)?.boolValue ?? false
@@ -405,9 +449,14 @@ final class AppModel: ObservableObject {
             } else {
                 accessSummary = L("Samae couldn’t read the system locations it checked. Check Set Up Access and try again.")
             }
+            let carrierAtEnd = terminusMode ? nil : Hotd0g.restoreCarrier()
+            let needsCarrier = !terminusMode && carrierAtEnd == nil
+                && !Hotd0g.isUnsandboxed && !Hotd0g.hasBroadToken
             await MainActor.run {
                 self.terminusActive = terminusOK
                 self.terminusStatus = terminusStatus
+                self.carrierPath = carrierAtEnd
+                self.needsCarrier = needsCarrier
                 self.accessTestResult = AccessCheckReport(checks: checks, summary: [routeSummary, accessSummary].joined(separator: "\n"), signing: signing)
                 self.isTestingAccess = false
             }

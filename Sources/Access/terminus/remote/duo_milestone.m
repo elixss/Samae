@@ -9212,6 +9212,7 @@ static BOOL RCDuoDragEqual(RCDuoDragCallContext *context, uint64_t a,
 }
 
 #include "wake_fade.inc"
+#include "camera_flashlight.inc"
 
 /*
  * One-shot, in-process SpringBoard write. Remote malloc supplies a private
@@ -9871,7 +9872,7 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay, BOOL runDrag,
         return NO;
     }
     if ((!runDrag && wakeFadeMask) ||
-        (wakeFadeMask & ~(RCDuoLiveZeroWake | RCDuoLiveZeroFade))) {
+        (wakeFadeMask & ~RCDuoLiveAllMask)) {
         if (error) *error = RCError(178, @"invalid live wake/fade selection");
         return NO;
     }
@@ -9953,7 +9954,9 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay, BOOL runDrag,
     if (springBoardPID > 1) {
         if (!RCResolveProcByPID(springBoardPID, info.kernelSlide,
                                 &targetProc, &operationError)) goto cleanup;
-    } else if (RCResolveSpringBoardViaServerPort(selfTask, &targetProc,
+    } else if (KRWDuoRemoteCallCurrentTarget() !=
+                   KRWDuoRemoteCallTarget24B91034 &&
+               RCResolveSpringBoardViaServerPort(selfTask, &targetProc,
                                                  &springBoardPID,
                                                  &operationError)) {
         RCLog(logger, @"RC DUO FIND SpringBoard pid=%d via server port",
@@ -10449,17 +10452,27 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay, BOOL runDrag,
             &operationError);
     } else if (runDrag && validReturnTrap &&
                observedPID == springBoardPID) {
-        if (wakeFadeMask) {
+        const uint32_t wakeMask = wakeFadeMask & RCDuoLiveWakeFadeMask;
+        const BOOL cameraFlashlight =
+            (wakeFadeMask & RCDuoLiveCameraFlashlight) != 0;
+        // A flashlight-only run leaves the animation storage untouched.
+        const BOOL setDrag = !cameraFlashlight || coefficient != 1.0;
+        if (wakeMask) {
             wakeApplied = RCDuoApplyWakeFade(
                 &pacSigner, targetThread, targetOriginalOptions,
                 exceptionPort, &returnException, &pendingActive,
-                wakeFadeMask, &wakeState, logger, &operationError);
+                wakeMask, &wakeState, logger, &operationError);
         }
-        effectPassed = (!wakeFadeMask || wakeApplied) &&
-            RCDuoApplyDragCoefficient(
+        effectPassed = (!wakeMask || wakeApplied) &&
+            (!setDrag || RCDuoApplyDragCoefficient(
                 &pacSigner, targetThread, targetOriginalOptions,
                 exceptionPort, &returnException, &pendingActive,
-                coefficient, logger, &operationError);
+                coefficient, logger, &operationError)) &&
+            // Last, so no later step can fail with the observer in place.
+            (!cameraFlashlight || RCDuoApplyCameraFlashlight(
+                &pacSigner, targetThread, targetOriginalOptions,
+                exceptionPort, &returnException, &pendingActive,
+                logger, &operationError));
         if (!effectPassed && wakeApplied) {
             NSError *rollbackError = nil;
             if (!pendingActive ||
@@ -10831,10 +10844,14 @@ BOOL krw_duo_remotecall_live_batch(
     double coefficient, uint32_t wakeFadeMask,
     BOOL (^shouldArm)(void), krw_log_block_t logger, NSError **error) {
     if (!isfinite(coefficient) || coefficient < 0.25 || coefficient > 2.0 ||
-        KRWDuoRemoteCallCurrentTarget() != KRWDuoRemoteCallTarget24B156H18 ||
-        (wakeFadeMask & ~(RCDuoLiveZeroWake | RCDuoLiveZeroFade))) {
+        !KRWDuoLiveTweaksSupported() ||
+        (wakeFadeMask & ~RCDuoLiveAllMask) ||
+        // The Duo's SpringBoard was checked for the camera-button link only.
+        (KRWDuoRemoteCallCurrentTarget() == KRWDuoRemoteCallTarget24B91034 &&
+         (coefficient != 1.0 ||
+          wakeFadeMask != RCDuoLiveCameraFlashlight))) {
         if (error) *error = RCError(178,
-            @"live batch requires iPhone18,2/24B156 and admitted settings");
+            @"live batch requires a validated device build and admitted settings");
         return NO;
     }
     return RCRunDuoRemoteCall(NO, YES, coefficient, wakeFadeMask,

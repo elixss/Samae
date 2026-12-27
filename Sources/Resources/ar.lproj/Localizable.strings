@@ -3156,3 +3156,5 @@
 "Ready for 1-tap PosterBoard injection" = "جاهز للحقن في PosterBoard بنقرة واحدة";
 "Apply Selected" = "تطبيق المحدَّد";
 "Apply Failed" = "فشل التطبيق";
+"Choose a .passthm, a ZIP, or a folder that contains the dialer key images." = "اختر ملف ‎.passthm أو ملف ZIP أو مجلدًا يحتوي على صور مفاتيح لوحة الاتصال.";
+"Import a .passthm, a ZIP, or a folder of key images. Both Light and Dark artwork are detected automatically." = "استورد ملف ‎.passthm أو ملف ZIP أو مجلدًا يحتوي على صور المفاتيح. يُكتشف تصميم الوضعين الفاتح والداكن تلقائيًا.";

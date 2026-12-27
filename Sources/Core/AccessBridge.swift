@@ -12,7 +12,7 @@ import Foundation
 @objc(SamaeAccess)
 final class SamaeAccess: NSObject {
     @objc static func grant(_ path: String) -> Bool {
-        if !TerminusAccess.isSupported ||
+        if !TerminusAccess.shouldUseTerminus ||
             Hotd0g.mobileHelperRoot(for: path) != nil {
             _ = Hotd0g.autoDiscoverCarrier()
         }

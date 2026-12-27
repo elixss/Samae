@@ -13,7 +13,7 @@ struct InstalledWallpapersView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject private var store = SystemPosterStore.shared
 
-    @State private var selectedSlot: SamaePosterSlot = .galleryTemplate
+    @State private var selectedSlot: SamaePosterSlot = .lockSwitcher
     @State private var onlySamaeInjected = false
     @State private var isSelecting = false
     @State private var openedPosterID: String?
@@ -33,17 +33,21 @@ struct InstalledWallpapersView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                if !isSelecting {
-                    SamaeTabHero(icon: "photo.stack.fill", tint: .indigo, title: L("Installed Wallpapers"),
-                                 detail: L("Browse the gallery and your saved Lock Screens."))
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    filters
+                        .id("wallpaper-filters")
+                    installedContent
                 }
-                filters
-                installedContent
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .frame(maxWidth: 1100)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .onChange(of: selectedSlot) {
+                proxy.scrollTo("wallpaper-filters", anchor: .top)
+            }
         }
         .navigationDestination(item: $openedPosterID) { id in
             if let poster = store.records.first(where: { $0.id == id }) {
@@ -145,8 +149,7 @@ struct InstalledWallpapersView: View {
         VStack(alignment: .leading, spacing: 12) {
             Picker(L("Collection"), selection: $selectedSlot) {
                 ForEach(SamaePosterSlot.allCases) { slot in
-                    let count = store.records.filter { $0.slot == slot }.count
-                    Text("\(slot.shortLabel) (\(count))").tag(slot)
+                    Text(slot.shortLabel).tag(slot)
                 }
             }
             .pickerStyle(.segmented)
@@ -195,44 +198,47 @@ struct InstalledWallpapersView: View {
             if let error = store.lastError {
                 Text(error).font(.footnote).foregroundStyle(.orange)
             }
-            Text(String(format: L("%d wallpapers"), filteredItems.count))
-                .font(.headline)
-                .foregroundStyle(.secondary)
-                .accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 260 : 140), spacing: 12)],
-                      spacing: 12) {
-                ForEach(filteredItems) { poster in
+            let visible = filteredItems
+            HStack {
+                Text(selectedSlot.shortLabel)
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text(String(format: L("%d wallpapers"), visible.count))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 236 : 148, maximum: 300), spacing: 12)],
+                      alignment: .leading, spacing: 12) {
+                ForEach(visible) { poster in
                     posterCard(poster)
                 }
             }
         }
     }
 
-    @ViewBuilder
     private func posterCard(_ poster: SystemPosterRecord) -> some View {
-        if isSelecting {
-            let selected = selectedIDs.contains(poster.id)
-            Button {
+        let selected = isSelecting && selectedIDs.contains(poster.id)
+        return Button {
+            if isSelecting {
                 SamaeHaptics.selection()
                 if selected {
                     selectedIDs.remove(poster.id)
                 } else {
                     selectedIDs.insert(poster.id)
                 }
-            } label: {
-                posterTile(poster, selected: selected)
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-        } else {
-            Button {
+            } else {
                 openedPosterID = poster.id
-            } label: {
-                posterTile(poster, selected: false)
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("wallpaper-card-" + poster.id)
-            .contextMenu {
+        } label: {
+            posterTile(poster, selected: selected)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("wallpaper-card-" + poster.id)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .contextMenu {
+            if !isSelecting {
                 Button(L("Copy UUID"), systemImage: "doc.on.doc") {
                     UIPasteboard.general.string = poster.uuid
                     SamaeHaptics.notify(.success)
@@ -249,17 +255,7 @@ struct InstalledWallpapersView: View {
             Color.clear
                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
                 .overlay {
-                    if let data = poster.previewJPEG, let image = UIImage(data: data) {
-                        Image(uiImage: image).resizable().scaledToFill()
-                    } else {
-                        ZStack {
-                            LinearGradient(colors: [.accentColor.opacity(0.45), .indigo.opacity(0.22)],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing)
-                            Image(systemName: poster.symbolName)
-                                .font(.largeTitle.weight(.light))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+                    InstalledPosterThumbnail(poster: poster, contentMode: .fill)
                 }
                 .clipped()
                 .overlay(alignment: .topTrailing) {
@@ -274,14 +270,25 @@ struct InstalledWallpapersView: View {
                 }
                 .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 5) {
-                Text(poster.title)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                Text(poster.isSamaeOrigin ? Brand.name : poster.sectionTitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(poster.title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    if poster.isSamaeOrigin || poster.sectionTitle != poster.title {
+                        Text(poster.isSamaeOrigin ? Brand.name : poster.sectionTitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    }
+                }
+                Spacer(minLength: 0)
+                if !isSelecting {
+                    Image(systemName: "chevron.forward")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -289,9 +296,10 @@ struct InstalledWallpapersView: View {
         .samaePanel(20)
         .clipShape(.rect(cornerRadius: 20))
         .overlay {
-            if selected {
-                RoundedRectangle(cornerRadius: 20).strokeBorder(Color.accentColor, lineWidth: 2)
-            }
+            RoundedRectangle(cornerRadius: 20)
+                .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.08),
+                              lineWidth: selected ? 2 : 1)
+                .allowsHitTesting(false)
         }
         .accessibilityElement(children: .combine)
         .contentShape(.rect(cornerRadius: 20))
@@ -342,6 +350,42 @@ struct InstalledWallpapersView: View {
         } catch {
             SamaeHaptics.notify(.error)
             errorAlertMessage = error.localizedDescription
+        }
+    }
+}
+
+struct InstalledPosterThumbnail: View {
+    let poster: SystemPosterRecord
+    let contentMode: ContentMode
+    @State private var image: UIImage?
+    @State private var loadedPoster: SystemPosterRecord?
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                LinearGradient(colors: [.accentColor.opacity(0.32), .indigo.opacity(0.15)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: contentMode)
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                } else {
+                    Image(systemName: poster.symbolName)
+                        .font(.largeTitle.weight(.light))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
+        }
+        .task(id: poster) {
+            guard loadedPoster != poster else { return }
+            image = nil
+            let data = await InstalledPosterThumbnails.shared.data(for: poster)
+            guard !Task.isCancelled else { return }
+            image = data.flatMap { UIImage(data: $0) }
+            loadedPoster = poster
         }
     }
 }

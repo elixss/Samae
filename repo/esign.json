@@ -22,16 +22,36 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "2.7",
-      "versionDate": "2026-12-21",
-      "versionDescription": "• New Phone tool: hidden call options — Raise to Answer, Disable Call Proximity, hide conference calls in Recents, and a CarPlay hardware-interface flag\n• New Settings tool: hidden Settings-app options with clear names (force search on/off, search indexing, desktop-style navigation bar, section paths in results)\n• Liquid Glass: AquaDuck visual-providers switch to force the glass or non-glass look\n• Dynamic Island state-logging toggle; experimental system-aperture edge-insets and frames fields\n• No more drop-downs in Camera, Phone and Settings — every option shows directly\n• No more reboot prompts — everything applies with a SpringBoard restart\n• Every experimental and diagnostic option renamed to a readable name (no raw key or domain strings)",
-      "downloadURL": "https://github.com/Mikasa-san/Samae/releases/download/2.7/Samae-v2.7.ipa",
-      "size": 6802289,
+      "version": "3.0.2",
+      "versionDate": "2026-12-27",
+      "versionDescription": "• Automatic Terminus fallback: if Terminus fails on iOS 27.0–27.2.1, Samae switches to hotd0g/blobswap file access and Splork's legacy MobileGestalt cache token in the same process\n• File grants, direct I/O, UIKit, MobileGestalt, Settings, and Test Access all follow the active route\n• Test Access retries Terminus, then probes the hotd0g carrier, XPC connection, Splork token, and representative system paths\n• No relaunch or reinstall is needed; a fresh launch tries Terminus again\n• If automatic carrier discovery fails, Settings → Access offers the On My iPhone folder picker\n• Faster builds: incremental Release compilation with a cached DerivedData path in CI, plus ad-hoc signing of the app and widget with their entitlements",
+      "downloadURL": "https://github.com/Mikasa-san/Samae/releases/download/3.0.2/Samae_3.0.2.ipa",
+      "size": 17634007,
       "minOSVersion": "26.0",
       "maxOSVersion": "27.9"
     }
   ],
   "news": [
+    {
+      "appID": "com.hitori.samae",
+      "title": "Samae 3.0.2 is out ✨",
+      "identifier": "samae-3.0.2",
+      "caption": "Terminus failures on iOS 27.0–27.2.1 now switch to hotd0g/Splork automatically, with consistent access routing and clearer Test Access diagnostics. Release builds now use incremental compilation and a CI build cache, and the IPA is ad-hoc signed with bundle entitlements.",
+      "date": "2026-12-27",
+      "tintColor": "C9A227",
+      "notify": true,
+      "url": "https://github.com/Mikasa-san/Samae/releases/tag/3.0.2"
+    },
+    {
+      "appID": "com.hitori.samae",
+      "title": "Samae 3.0.1 is out ✨",
+      "identifier": "samae-3.0.1",
+      "caption": "Major release: Terminus full file access on iOS 27.0–27.2.1, Samae Studio depth/morph/video wallpapers, a Cloud gallery (Camlo Official, CAPlayground, Nugget), native search, and a Wallet artwork editor.",
+      "date": "2026-12-27",
+      "tintColor": "C9A227",
+      "notify": true,
+      "url": "https://github.com/Mikasa-san/Samae/releases/tag/3.0.1"
+    },
     {
       "appID": "com.hitori.samae",
       "title": "Samae 2.7 is out ✨",

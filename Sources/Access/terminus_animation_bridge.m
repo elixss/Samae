@@ -216,6 +216,31 @@ bool samae_animation_speed_supported(void) {
 #endif
 }
 
+bool samae_camera_flashlight_supported(void) {
+#if !defined(__arm64e__)
+    return false;
+#else
+    if (samae_animation_speed_supported()) return true;
+    return [AnimationSysctlString("hw.machine") isEqualToString:@"iPhone19,4"] &&
+           [AnimationSysctlString("kern.osversion") isEqualToString:@"24B91034"] &&
+           krw_duo_remotecall_milestone_is_supported();
+#endif
+}
+
+static NSURL *CameraFlashlightMarkerURL(void) {
+    return [[AnimationMarkerURL() URLByDeletingLastPathComponent]
+        URLByAppendingPathComponent:@".camera_flashlight_boot"];
+}
+
+bool samae_camera_flashlight_linked(void) {
+    NSString *boot = AnimationBootIdentity();
+    NSURL *marker = CameraFlashlightMarkerURL();
+    if (!boot.length || !marker) return false;
+    NSString *linked = [NSString stringWithContentsOfURL:marker
+        encoding:NSUTF8StringEncoding error:nil];
+    return [linked isEqualToString:boot];
+}
+
 bool samae_animation_speed_requires_reboot(void) {
     NSString *boot = AnimationBootIdentity();
     return !boot.length || !AnimationMarkerURL() ||
@@ -224,10 +249,19 @@ bool samae_animation_speed_requires_reboot(void) {
 
 static bool AnimationApplyWithGate(double coefficient, bool zeroWake,
                                     bool zeroBacklightFade,
+                                    bool cameraFlashlight,
                                     NSString **error,
                                     SamaeAnimationForegroundMonitor *monitor) {
     @synchronized (SamaeTerminusRunGate()) {
-        if (!samae_animation_speed_supported()) {
+        const bool changesAnimations =
+            coefficient != 1.0 || zeroWake || zeroBacklightFade;
+        if (cameraFlashlight && !samae_camera_flashlight_supported()) {
+            AnimationError(error,
+                @"Camera Control flashlight is supported only on iPhone18,2 / 24B156 and iPhone19,4 / 24B91034.");
+            return false;
+        }
+        if ((!cameraFlashlight || changesAnimations) &&
+            !samae_animation_speed_supported()) {
             AnimationError(error,
                 @"Live animation speed is supported only on iPhone18,2 / 24B156.");
             return false;
@@ -268,8 +302,10 @@ static bool AnimationApplyWithGate(double coefficient, bool zeroWake,
             AnimationDurableLog(line);
         };
         AnimationDurableLog([NSString stringWithFormat:
-            @"BEGIN boot=%@ coefficient=%.4f wake=%d fade=%d target=iPhone18,2/24B156",
-            boot, coefficient, zeroWake, zeroBacklightFade]);
+            @"BEGIN boot=%@ coefficient=%.4f wake=%d fade=%d camera_flashlight=%d target=%@/%@",
+            boot, coefficient, zeroWake, zeroBacklightFade, cameraFlashlight,
+            AnimationSysctlString("hw.machine"),
+            AnimationSysctlString("kern.osversion")]);
         int init = krw_init(logger);
         if (init == KRWStatusSlideStaged) init = krw_init(logger);
         if (init != KRWStatusOK) {
@@ -324,7 +360,7 @@ static bool AnimationApplyWithGate(double coefficient, bool zeroWake,
                     @"Samae left the foreground before SpringBoard RemoteCall"}];
         }
         uint32_t liveMask = (zeroWake ? 1u : 0u) |
-            (zeroBacklightFade ? 2u : 0u);
+            (zeroBacklightFade ? 2u : 0u) | (cameraFlashlight ? 4u : 0u);
         BOOL applied = attached && foregroundAtArm &&
             krw_duo_remotecall_live_batch(
             coefficient, liveMask, ^BOOL {
@@ -333,6 +369,10 @@ static bool AnimationApplyWithGate(double coefficient, bool zeroWake,
         AnimationDurableLog([NSString stringWithFormat:
             @"REMOTE returned applied=%d foreground=%d", applied,
             foregroundAtArm]);
+        if (applied && cameraFlashlight) {
+            [boot writeToURL:CameraFlashlightMarkerURL() atomically:YES
+                    encoding:NSUTF8StringEncoding error:nil];
+        }
         if (attached) krw_duo_detach_worker_io();
 
         BOOL quarantined = krw_duo_worker_io_quarantined();
@@ -380,8 +420,9 @@ static bool AnimationApplyWithGate(double coefficient, bool zeroWake,
     }
 }
 
-bool samae_live_tweaks_apply(double coefficient, bool zeroWake,
-                            bool zeroBacklightFade, NSString **error) {
+static bool AnimationRun(double coefficient, bool zeroWake,
+                         bool zeroBacklightFade, bool cameraFlashlight,
+                         NSString **error) {
     // UIKit calls and Main Queue synchronization stay outside the Terminus
     // gate. A foreground file operation may hold that gate on Main; doing a
     // dispatch_sync(Main) from inside it would deadlock both paths.
@@ -399,12 +440,22 @@ bool samae_live_tweaks_apply(double coefficient, bool zeroWake,
     BOOL result = NO;
     @try {
         result = AnimationApplyWithGate(coefficient, zeroWake,
-                                       zeroBacklightFade, error, monitor);
+                                       zeroBacklightFade, cameraFlashlight,
+                                       error, monitor);
     } @finally {
         AnimationEndBackgroundTask(backgroundTask);
         AnimationStopForegroundMonitor(monitor);
     }
     return result;
+}
+
+bool samae_live_tweaks_apply(double coefficient, bool zeroWake,
+                            bool zeroBacklightFade, NSString **error) {
+    return AnimationRun(coefficient, zeroWake, zeroBacklightFade, false, error);
+}
+
+bool samae_camera_flashlight_apply(double coefficient, NSString **error) {
+    return AnimationRun(coefficient, false, false, true, error);
 }
 
 bool samae_animation_speed_apply(double coefficient, NSString **error) {

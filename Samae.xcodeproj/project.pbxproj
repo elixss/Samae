@@ -100,9 +100,11 @@
 		67B85DF61B8C7EE8CB3FE72E /* Hotd0gShim.m in Sources */ = {isa = PBXBuildFile; fileRef = 8D054E72A8BA23F58B9C88E9 /* Hotd0gShim.m */; };
 		686752BEC30783DAB88809B7 /* SamaeWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 9007D22C660F0307EA895822 /* SamaeWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		6BFB30A0963EF0BEE53E2CFE /* ToolsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 462F8E921BFE4796F2CCA65A /* ToolsView.swift */; };
+		6C11519FD1B1E3AD34848341 /* CameraFlashlightTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85E3963C5165FCD28A27DD3E /* CameraFlashlightTool.swift */; };
 		6C5C31A3A96D8C4D8BF653B5 /* terminus_bridge.m in Sources */ = {isa = PBXBuildFile; fileRef = 362EAFB18EFBE00EB2CFF215 /* terminus_bridge.m */; };
 		6E8AE90EA7446390A33E0464 /* AppSourceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96FDA85F8C00984194EB2E0C /* AppSourceManager.swift */; };
 		74588072082A4D00EBE7C100 /* CategoryList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 935A7B9B4029D73676AFA723 /* CategoryList.swift */; };
+		7BEF412D21C660F7611D1488 /* DialerThemeImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D793422E69C346D75F54490 /* DialerThemeImport.swift */; };
 		7E5E68EEAFCEC00CEFBBFD85 /* LockScreenTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79958A1FEF5C44BBBC9960EE /* LockScreenTool.swift */; };
 		7EFC35EB07D9CFBC16F0B870 /* target_profile.m in Sources */ = {isa = PBXBuildFile; fileRef = F10665524A1EE7267EFBCAAA /* target_profile.m */; };
 		7FD07418BFE358724092744F /* SystemActionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFC876EC0DE2F58385BD8E38 /* SystemActionsView.swift */; };
@@ -136,6 +138,7 @@
 		A8BC17F7F2863FE2FE2381D0 /* DiagnosticsTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47BB6AACFCA453D2A6E7DF68 /* DiagnosticsTool.swift */; };
 		AABFC37492BBBC3CDE9F0593 /* CSStoreResolver.m in Sources */ = {isa = PBXBuildFile; fileRef = D5ADED8EDD315775A4397CED /* CSStoreResolver.m */; };
 		AB33E7AFE906F9FB15AE654B /* IconThemeRepoBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A315CBF7040387F34726A75 /* IconThemeRepoBrowser.swift */; };
+		AC1E09E644EA5C033FC88F97 /* camera_flashlight.inc in Resources */ = {isa = PBXBuildFile; fileRef = F2924AFD27A1EF5EDD46D14B /* camera_flashlight.inc */; };
 		AE0A57EE1E552E56AEA1ABD1 /* IconLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BD9140B24A45B08BC949381 /* IconLayout.swift */; };
 		AEB77FCC03D5E4879C30562E /* AppDataBackupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 723EB135881D270DDD16B530 /* AppDataBackupView.swift */; };
 		B3B4213BF89A03E6E801ABC9 /* SystemAppIcons.m in Sources */ = {isa = PBXBuildFile; fileRef = EA5B1FB603A09C9E307B41D7 /* SystemAppIcons.m */; };
@@ -305,6 +308,7 @@
 		392B9178C44C2A8E5CC00392 /* terminus_animation_bridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = terminus_animation_bridge.m; sourceTree = "<group>"; };
 		3C159041E4C8AB69A6D7FF38 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		3C228F75E87A40E233CF30A1 /* Displays.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = Displays.json; sourceTree = "<group>"; };
+		3D793422E69C346D75F54490 /* DialerThemeImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DialerThemeImport.swift; sourceTree = "<group>"; };
 		3E8E06984FC53C50D079D79B /* MobileGestaltExtra.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileGestaltExtra.swift; sourceTree = "<group>"; };
 		41197D525E345C3DBFE908E1 /* Samae.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Samae.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4121DD5E612C9BBD15FA00DA /* MorphEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MorphEditorView.swift; sourceTree = "<group>"; };
@@ -375,6 +379,7 @@
 		838925EE3624EF2FD5376DEA /* CloudGalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudGalleryView.swift; sourceTree = "<group>"; };
 		83A8366182C2C40FA0CBC654 /* BadgeTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BadgeTool.swift; sourceTree = "<group>"; };
 		83EC55EAD86A48F6E69ABD68 /* SystemStatusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemStatusView.swift; sourceTree = "<group>"; };
+		85E3963C5165FCD28A27DD3E /* CameraFlashlightTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraFlashlightTool.swift; sourceTree = "<group>"; };
 		87AD47719292FB4DAFCCEBD5 /* StatusPresets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusPresets.swift; sourceTree = "<group>"; };
 		886DC1D65772F84DFC72FAE1 /* NeoSpringView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeoSpringView.swift; sourceTree = "<group>"; };
 		88A8AFA0F89AC71E434AD254 /* AppSourceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSourceView.swift; sourceTree = "<group>"; };
@@ -470,6 +475,7 @@
 		EFC876EC0DE2F58385BD8E38 /* SystemActionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemActionsView.swift; sourceTree = "<group>"; };
 		F10665524A1EE7267EFBCAAA /* target_profile.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = target_profile.m; sourceTree = "<group>"; };
 		F11F9500DE20D5DCDCA35E3F /* StudioEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioEngine.swift; sourceTree = "<group>"; };
+		F2924AFD27A1EF5EDD46D14B /* camera_flashlight.inc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.pascal; path = camera_flashlight.inc; sourceTree = "<group>"; };
 		F2F739CD9F6BA2A367DBF54F /* kaslr_slide.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = kaslr_slide.h; sourceTree = "<group>"; };
 		F35C241E0EBA98D52813934D /* SpringBoard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpringBoard.swift; sourceTree = "<group>"; };
 		F486910B8F30827675550363 /* duo_milestone.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = duo_milestone.m; sourceTree = "<group>"; };
@@ -577,6 +583,7 @@
 				54935968C0DF6E2B447ABB11 /* CSStore.h */,
 				D77E700B160E4544F8E7820C /* CSStore.m */,
 				61877B29EA4520C8D43E606D /* DiagnosticsStore.swift */,
+				3D793422E69C346D75F54490 /* DialerThemeImport.swift */,
 				7E02903EF16C055F14D4E0B9 /* DialerThemeStore.swift */,
 				63D53ABF8CFA1F95B28F8B37 /* FileBrowserHistory.swift */,
 				43A7DDF29F6BF3E39C79F6E1 /* FileBrowserZIPExport.swift */,
@@ -651,6 +658,7 @@
 		6606063703BAE4E9A65DEEE2 /* remote */ = {
 			isa = PBXGroup;
 			children = (
+				F2924AFD27A1EF5EDD46D14B /* camera_flashlight.inc */,
 				9591BC1B25BA95A242803447 /* duo_milestone.h */,
 				F486910B8F30827675550363 /* duo_milestone.m */,
 				9688008190E8A055DA09D80A /* duo_worker_io.h */,
@@ -886,6 +894,7 @@
 				83A8366182C2C40FA0CBC654 /* BadgeTool.swift */,
 				0DC974B4E07A11771F2ADF37 /* Brand.swift */,
 				59A1197B9DDFCE11AEC8498E /* CallToneTool.swift */,
+				85E3963C5165FCD28A27DD3E /* CameraFlashlightTool.swift */,
 				698A0BA5A30457BDB1E649C7 /* CardExtras.swift */,
 				E4B3A6D9EA14ED0F34CF7089 /* CardFaceApp.swift */,
 				6A94A297AECF9EB9FA851649 /* CarPlayWallpaperTool.swift */,
@@ -1126,6 +1135,7 @@
 				2F11A43CEF2F9A0EDE58F96C /* PosterSeed.bundle in Resources */,
 				0EB586F559C79013A63E6995 /* PresetGallery.bundle in Resources */,
 				02186FAB0A475D6B7890B8A2 /* VideoCAML in Resources */,
+				AC1E09E644EA5C033FC88F97 /* camera_flashlight.inc in Resources */,
 				875A81E5358F6EA27B69E1B7 /* changelog.json in Resources */,
 				2FBA55C88624CBD3621BFAFF /* wake_fade.inc in Resources */,
 			);
@@ -1184,6 +1194,7 @@
 				AABFC37492BBBC3CDE9F0593 /* CSStoreResolver.m in Sources */,
 				62B0297FEF756108C44FE667 /* CacheTokenAccess.m in Sources */,
 				19E96BEB395170A8760447A5 /* CallToneTool.swift in Sources */,
+				6C11519FD1B1E3AD34848341 /* CameraFlashlightTool.swift in Sources */,
 				A099D1FC5E3EACC61C00F347 /* CarPlayWallpaperStore.swift in Sources */,
 				ED17BF31F305B4CAF3D51757 /* CarPlayWallpaperTool.swift in Sources */,
 				DD08AAA64E0568AE9E057DED /* CardExtras.swift in Sources */,
@@ -1198,6 +1209,7 @@
 				E6EBC73B8CBDB0B7A23A498B /* ContainerLookup.swift in Sources */,
 				06C9D5649B012C36A7B4C696 /* DiagnosticsStore.swift in Sources */,
 				A8BC17F7F2863FE2FE2381D0 /* DiagnosticsTool.swift in Sources */,
+				7BEF412D21C660F7611D1488 /* DialerThemeImport.swift in Sources */,
 				0A0C0179014076BB30B24E21 /* DialerThemeStore.swift in Sources */,
 				C1AF39F4D04E4B9841D919F2 /* DialerThemeTool.swift in Sources */,
 				2092086DEFF4FE1CECC7D097 /* FileBrowserHistory.swift in Sources */,
@@ -1417,7 +1429,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_BITCODE = NO;
@@ -1438,7 +1450,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 3.0;
+				MARKETING_VERSION = 3.0.2;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -1530,7 +1542,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = "";
 				ENABLE_BITCODE = NO;
@@ -1545,7 +1557,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 3.0;
+				MARKETING_VERSION = 3.0.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

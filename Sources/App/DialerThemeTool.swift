@@ -6,6 +6,8 @@
 
 import SwiftUI
 import PhotosUI
+import UIKit
+import UniformTypeIdentifiers
 
 struct DialerThemeTool: View {
     @AppStorage(AppThemeStore.key) private var themeID = "default"
@@ -16,6 +18,11 @@ struct DialerThemeTool: View {
     @EnvironmentObject private var app: AppModel
     @State private var current: [String: Data] = [:]   // current/applied preview per key
     @State private var pending: [String: Data] = [:]    // user-picked, not yet applied
+    // Light/Dark layers: `current`/`pending` always hold the *active* appearance;
+    // `otherCurrent`/`otherPending` hold the other appearance, swapped in when it flips.
+    @State private var appearance: DialerAppearance = .light
+    @State private var otherCurrent: [String: Data] = [:]
+    @State private var otherPending: [String: Data] = [:]
     @State private var loading = true
     @State private var busy = false
     @State private var hasBackup = false
@@ -30,7 +37,7 @@ struct DialerThemeTool: View {
     @State private var alert: AlertKind?
     @State private var showPasscodeThemes = false
     @State private var showPasscodeRepo = false
-    @StateObject private var themeImport = KeypadThemeImportSession(log: { message in
+    @StateObject private var themeImport = DialerThemeImportSession(log: { message in
         SamaeLog.shared.append("[DialerImport] \(message)")
     })
     @State private var libraryItems: [DialerThemeLibrary.Item] = []
@@ -45,7 +52,13 @@ struct DialerThemeTool: View {
         var id: String { switch self { case .applied: return "a"; case .error(let m): return "e" + m } }
     }
 
-    private var hasChanges: Bool { !pending.isEmpty }
+    private enum DialerAppearance: String, CaseIterable, Identifiable {
+        case light, dark
+        var id: String { rawValue }
+        var title: String { self == .light ? L("Light") : L("Dark") }
+    }
+
+    private var hasChanges: Bool { !pending.isEmpty || !otherPending.isEmpty }
 
     var body: some View {
         List {
@@ -57,8 +70,19 @@ struct DialerThemeTool: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                Picker(L("Appearance"), selection: $appearance) {
+                    ForEach(DialerAppearance.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .disabled(busy || loadingKeyImage)
+                .onChange(of: appearance) { _, _ in
+                    let c = current; current = otherCurrent; otherCurrent = c
+                    let pk = pending; pending = otherPending; otherPending = pk
+                }
+
                 KeypadArtworkPreview(kind: .phone, images: current.merging(pending) { _, edit in edit },
-                                     zoom: CGFloat(iconZoom), editedKeys: Set(pending.keys)) { key in
+                                     zoom: CGFloat(iconZoom), editedKeys: Set(pending.keys),
+                                     lightBackground: appearance == .light) { key in
                     selectedTheme = nil
                     pickingKey = key
                     showPicker = true
@@ -177,12 +201,12 @@ struct DialerThemeTool: View {
             })
         }
         .sheet(item: $themeImport.presentation) { presentation in
-            KeypadThemePicker(session: themeImport, attempt: presentation.id)
+            DialerThemePicker(session: themeImport, attempt: presentation.id)
                 .onDisappear { themeImport.pickerDismissed(attempt: presentation.id) }
         }
         .onReceive(themeImport.$output) { output in
             guard let output, themeImport.acknowledge(output.id) else { return }
-            useDigits(output.digits)
+            useImported(light: output.light, dark: output.dark)
         }
         .sheet(isPresented: $showPasscodeThemes) {
             PasscodeThemePickerForDialer { digits in
@@ -269,7 +293,7 @@ struct DialerThemeTool: View {
         } header: {
             Text(L("Import"))
         } footer: {
-            Text(L("Import a .passthm or ZIP to replace the number keys. The * and # keys stay unchanged."))
+            Text(L("Import a .passthm, a ZIP, or a folder of key images. Both Light and Dark artwork are detected automatically."))
         }
         .themedCard()
         .disabled(busy || loading || loadingKeyImage || themeImport.isBusy)
@@ -324,6 +348,19 @@ struct DialerThemeTool: View {
         .disabled(busy || loading || loadingKeyImage || themeImport.isBusy)
     }
 
+    /// Apply an imported theme that carries Light and/or Dark layers, routing each
+    /// onto its appearance. Keeps the active tab populated when the theme has art.
+    private func useImported(light: [String: Data], dark: [String: Data]) {
+        if appearance == .light {
+            pending = light.isEmpty ? dark : light
+            otherPending = dark
+        } else {
+            pending = dark.isEmpty ? light : dark
+            otherPending = light
+        }
+        selectedTheme = nil
+    }
+
     private func useDigits(_ digits: [Data]) {
         guard digits.count == 10 else { return }
         for (index, data) in digits.enumerated() {
@@ -342,8 +379,14 @@ struct DialerThemeTool: View {
     }
 
     private func saveTheme() {
-        let images = pending.isEmpty ? current : pending
-        let design = DialerThemeLibrary.Design(images: images, zoom: pending.isEmpty ? 1 : iconZoom)
+        let anyEdit = !pending.isEmpty || !otherPending.isEmpty
+        let activeImages = pending.isEmpty ? current : pending
+        let otherImages = otherPending.isEmpty ? otherCurrent : otherPending
+        let lightImages = appearance == .light ? activeImages : otherImages
+        let darkImages = appearance == .light ? otherImages : activeImages
+        let design = DialerThemeLibrary.Design(images: lightImages,
+                                               imagesDark: darkImages.isEmpty ? nil : darkImages,
+                                               zoom: anyEdit ? iconZoom : 1)
         let title = themeName, store = library
         busy = true
         Task {
@@ -351,7 +394,7 @@ struct DialerThemeTool: View {
             busy = false
             switch result {
             case .success(let item):
-                selectedTheme = pending.isEmpty ? nil : item.id
+                selectedTheme = anyEdit ? item.id : nil
                 selectedThemeZoom = iconZoom
                 themeName = ""
                 showSaveEditor = false
@@ -369,7 +412,14 @@ struct DialerThemeTool: View {
             busy = false
             switch result {
             case .success(let design):
-                pending = design.images
+                let darkImages = design.imagesDark ?? [:]
+                if appearance == .light {
+                    pending = design.images
+                    otherPending = darkImages
+                } else {
+                    pending = darkImages
+                    otherPending = design.images
+                }
                 iconZoom = design.zoom
                 selectedTheme = item.id
                 selectedThemeZoom = design.zoom
@@ -401,6 +451,7 @@ struct DialerThemeTool: View {
         loadError = nil
         if reset {
             pending = [:]
+            otherPending = [:]
             selectedTheme = nil
             themeImport.clearFeedback()
         }
@@ -412,7 +463,13 @@ struct DialerThemeTool: View {
         loading = false
         switch result {
         case .success(let snap):
-            current = snap.previews
+            if appearance == .light {
+                current = snap.previews
+                otherCurrent = snap.previewsDark
+            } else {
+                current = snap.previewsDark
+                otherCurrent = snap.previews
+            }
         case .failure(let error):
             loadError = error.localizedDescription
         }
@@ -421,22 +478,28 @@ struct DialerThemeTool: View {
     private func apply() {
         guard !busy, hasChanges else { return }
         busy = true
-        let images = pending
+        let lightImages = appearance == .light ? pending : otherPending
+        let darkImages = appearance == .light ? otherPending : pending
         let zoom = CGFloat(iconZoom)
         Task {
             let result: Result<Int, Error> = await Task.detached(priority: .userInitiated) {
-                do { return .success(try DialerThemeStore.apply(images: images, zoom: zoom) { SamaeLog.shared.append("[dialer] \($0)") }) }
+                do { return .success(try DialerThemeStore.apply(light: lightImages, dark: darkImages, zoom: zoom) { SamaeLog.shared.append("[dialer] \($0)") }) }
                 catch { return .failure(error) }
             }.value
             busy = false
             switch result {
             case .success:
-                for (key, data) in images {
-                    if let image = UIImage(data: data) {
-                        current[key] = Skins.png(from: image, size: CGSize(width: 128, height: 128), zoom: zoom)
+                func bake(_ src: [String: Data], into dst: inout [String: Data]) {
+                    for (key, data) in src {
+                        if let image = UIImage(data: data) {
+                            dst[key] = Skins.png(from: image, size: CGSize(width: 128, height: 128), zoom: zoom)
+                        }
                     }
                 }
+                bake(pending, into: &current)
+                bake(otherPending, into: &otherCurrent)
                 pending = [:]
+                otherPending = [:]
                 appliedZoom = iconZoom
                 hasBackup = DialerThemeStore.hasBackup
                 alert = .applied
@@ -457,6 +520,7 @@ struct DialerThemeTool: View {
             busy = false
             if case .failure(let error) = result { alert = .error(error.localizedDescription); return }
             pending = [:]
+            otherPending = [:]
             await load()
             alert = .applied
         }
@@ -473,6 +537,7 @@ struct DialerThemeTool: View {
             busy = false
             if case .failure(let error) = result { alert = .error(error.localizedDescription); return }
             pending = [:]
+            otherPending = [:]
             app.respring()
         }
     }
@@ -536,6 +601,52 @@ private struct PasscodeThemePickerForDialer: View {
                 onPick(design.digits)
             }
             dismiss()
+        }
+    }
+}
+
+/// Lets the user pick a .passthm / ZIP file *or* a folder of key images, then
+/// hands the selection to the dialer import session. `.item` is included so Files
+/// providers that report an undeclared .passthm as a plain item still offer it;
+/// `.folder` enables picking a directory that already holds the images.
+@MainActor
+struct DialerThemePicker: UIViewControllerRepresentable {
+    let session: DialerThemeImportSession
+    let attempt: UUID
+
+    func makeCoordinator() -> Coordinator { Coordinator(session: session, attempt: attempt) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder, .item], asCopy: false)
+        picker.allowsMultipleSelection = false
+        picker.shouldShowFileExtensions = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    @MainActor
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        private let session: DialerThemeImportSession
+        private let attempt: UUID
+        private var completed = false
+
+        init(session: DialerThemeImportSession, attempt: UUID) {
+            self.session = session
+            self.attempt = attempt
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            guard !completed else { return }
+            completed = true
+            session.select(urls, attempt: attempt)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            guard !completed else { return }
+            completed = true
+            session.cancel(attempt: attempt)
         }
     }
 }

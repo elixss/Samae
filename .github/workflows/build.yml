@@ -5,6 +5,7 @@ on:
     branches: [main]
     tags:
       - "v*"
+      - "*.*"
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -13,21 +14,32 @@ on:
         description: Branch, tag, or commit to build
         type: string
         default: main
+      version:
+        description: Version for the app/release (e.g. 3.1.0); blank uses project.yml
+        type: string
+        required: false
+      release:
+        description: Create or update GitHub Release <version>
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
 
 concurrency:
-  group: build-ipa-${{ github.event.pull_request.number || github.ref }}
+  group: build-ipa-${{ github.event.pull_request.number || github.ref }}-${{ inputs.version || '' }}
   cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: macos-15
+    # Xcode 27 lives on GitHub's xcode-27 image (the macos-15 image only has
+    # Xcode 26.3, whose SDK predates the HOST_VM_INFO64 layout used by Terminus).
+    runs-on: xcode-27
     timeout-minutes: 30
     env:
-      REF: ${{ github.event.release.tag_name || inputs.ref || github.ref }}
-      TAG: ${{ github.event.release.tag_name || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
+      REF: ${{ inputs.ref || github.ref }}
+      HOMEBREW_NO_AUTO_UPDATE: 1
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -38,30 +50,94 @@ jobs:
       - name: Select Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: latest-stable
+          xcode-version: '27.1'
+
+      - name: Compute build cache key
+        id: cache-key
+        run: echo "key=samae-xcode271-build-v1-$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Generate Xcode project
         run: |
-          brew install xcodegen
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
           xcodegen generate
+
+      - name: Restore Xcode build cache
+        id: build-cache
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/SamaeDerivedData
+            ~/Library/Developer/Xcode/DerivedData/SDKExplicitPrecompiledModules
+            ~/Library/Developer/Xcode/DerivedData/SDKStatCaches.noindex
+            ~/Library/Developer/Xcode/DerivedData/ModuleCache.noindex
+          key: ${{ steps.cache-key.outputs.key }}
+          restore-keys: |
+            samae-xcode271-build-v1-
 
       - name: Build IPA
         id: build
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          RELEASE_INPUT: ${{ inputs.release }}
         run: |
-          VERSION=$(grep -m1 'MARKETING_VERSION:' project.yml | awk '{print $2}' | tr -d '"')
-          VERSION="${VERSION:-0.1.0}"
+          set -euo pipefail
+
+          # A manual workflow can choose the app version independently of the
+          # checked-in project.yml. A v* tag also supplies its own version.
+          VERSION=$(printf '%s' "${INPUT_VERSION:-}" | tr -d '[:space:]')
+          VERSION="${VERSION#v}"
+          if [[ -z "$VERSION" && "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          if [[ -z "$VERSION" && "${GITHUB_EVENT_NAME:-}" == "workflow_dispatch" ]]; then
+            CANDIDATE="${REF:-}"
+            CANDIDATE="${CANDIDATE#refs/tags/}"
+            CANDIDATE="${CANDIDATE#v}"
+            if [[ "$CANDIDATE" =~ ^[0-9]+(\.[0-9]+){0,2}([.-][0-9A-Za-z.-]+)?$ ]]; then
+              VERSION="$CANDIDATE"
+            fi
+          fi
+          if [[ -z "$VERSION" ]]; then
+            VERSION=$(grep -m1 'MARKETING_VERSION:' project.yml | awk '{print $2}' | tr -d '"' || true)
+            VERSION="${VERSION:-0.1.0}"
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid version '$VERSION'"
+            exit 1
+          fi
+
+          TAG=""
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ "${GITHUB_EVENT_NAME:-}" == "workflow_dispatch" && "${RELEASE_INPUT:-}" == "true" ]]; then
+            TAG="${VERSION}"
+          fi
+
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          xcodebuild -version
 
-          xcodebuild -project Samae.xcodeproj -scheme Samae \
-            -configuration Release -sdk iphoneos -arch arm64e \
-            CODE_SIGNING_ALLOWED=NO \
-            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/build" build
-
-          mkdir -p "$RUNNER_TEMP/ipa/Payload"
-          cp -R "$RUNNER_TEMP/build/Samae.app" "$RUNNER_TEMP/ipa/Payload/"
           IPA_PATH="$RUNNER_TEMP/Samae_${VERSION}.ipa"
-          (cd "$RUNNER_TEMP/ipa" && zip -qr "$IPA_PATH" Payload)
+          DERIVED_DATA_PATH="$RUNNER_TEMP/SamaeDerivedData" \
+            IPA_PATH="$IPA_PATH" \
+            MARKETING_VERSION="$VERSION" \
+            ./scripts/build-ipa.sh
           echo "ipa=$IPA_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Save Xcode build cache
+        if: success() && steps.build-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/SamaeDerivedData
+            ~/Library/Developer/Xcode/DerivedData/SDKExplicitPrecompiledModules
+            ~/Library/Developer/Xcode/DerivedData/SDKStatCaches.noindex
+            ~/Library/Developer/Xcode/DerivedData/ModuleCache.noindex
+          key: ${{ steps.cache-key.outputs.key }}
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
@@ -72,12 +148,19 @@ jobs:
           retention-days: 14
 
       - name: Publish release asset
-        if: env.TAG != ''
+        if: steps.build.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
           IPA: ${{ steps.build.outputs.ipa }}
+          TAG: ${{ steps.build.outputs.tag }}
         run: |
+          set -euo pipefail
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --title "Samae $TAG" --generate-notes
+            if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+              gh release create "$TAG" --verify-tag --title "Samae $TAG" --generate-notes
+            else
+              gh release create "$TAG" --target "$(git rev-parse HEAD)" \
+                --title "Samae $TAG" --generate-notes
+            fi
           fi
           gh release upload "$TAG" "$IPA" --clobber

@@ -17,6 +17,7 @@ enum AppCatalog {
 
     private static let lock = NSLock()
     private static var cache: [Entry]?
+    private static var containerCache: [String: String]?
 
     /// Every user app from the LaunchServices store. Empty when the store can't
     /// be located/read. Caches the first successful read. Call off the main
@@ -31,7 +32,13 @@ enum AppCatalog {
                                  containerUUID: a.containerUUID.isEmpty ? nil : a.containerUUID))
             }
         }
-        if !out.isEmpty { lock.lock(); cache = out; lock.unlock() }
+        if !out.isEmpty {
+            let containers = CSStore.shared.containerBundleIDs
+            lock.lock()
+            cache = out
+            containerCache = containers
+            lock.unlock()
+        }
         return out
     }
 
@@ -41,4 +48,15 @@ enum AppCatalog {
     }
 
     static func name(for bundleID: String) -> String? { nameByBundleID()[bundleID] }
+
+    /// Container path -> bundle id for app data and extension containers,
+    /// read from the LaunchServices records. Used when a container's own
+    /// identifier attribute is unavailable or root-only.
+    static func containerBundleIDs() -> [String: String] {
+        lock.lock(); let cached = containerCache; lock.unlock()
+        if let cached { return cached }
+        _ = entries()
+        lock.lock(); let value = containerCache; lock.unlock()
+        return value ?? [:]
+    }
 }

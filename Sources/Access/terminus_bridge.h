@@ -59,4 +59,14 @@ bool samae_live_tweaks_apply(double coefficient, bool zeroWake,
                             bool zeroBacklightFade,
                             NSString * _Nullable * _Nullable error);
 
+// Links a Camera Control press to SpringBoard's own flashlight toggle until
+// the next restart, locked or unlocked, without opening an app. Shares the
+// one attempt per boot with animation speed, so a coefficient below or above
+// 1.0 (iPhone18,2/24B156 only) can be applied in the same run.
+bool samae_camera_flashlight_supported(void);
+// True after a run in this boot registered the link.
+bool samae_camera_flashlight_linked(void);
+bool samae_camera_flashlight_apply(double coefficient,
+                                   NSString * _Nullable * _Nullable error);
+
 #endif
