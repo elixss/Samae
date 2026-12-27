@@ -178,6 +178,10 @@ final class AppModel: ObservableObject {
            samae_camera_flashlight_supported(),
            !samae_animation_speed_requires_reboot() {
             // Development launch: same path as the Camera Control tool.
+            // The run refuses to start until the scene is active.
+            for _ in 0..<60 where UIApplication.shared.applicationState != .active {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
             let failure: String? = await Task.detached(priority: .userInitiated) {
                 var error: NSString?
                 return samae_camera_flashlight_apply(1.0, &error)

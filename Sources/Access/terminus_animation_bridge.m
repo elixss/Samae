@@ -434,7 +434,7 @@ static bool AnimationRun(double coefficient, bool zeroWake,
     if (backgroundTask == UIBackgroundTaskInvalid) {
         AnimationStopForegroundMonitor(monitor);
         AnimationError(error,
-            @"Keep Samae open in the foreground before starting animation speed.");
+            @"Keep Samae open in the foreground and try again.");
         return false;
     }
     BOOL result = NO;
