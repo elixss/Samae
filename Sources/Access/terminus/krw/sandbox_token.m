@@ -7,6 +7,7 @@
 #import <mach/mach_time.h>
 #import <stdlib.h>
 #import <string.h>
+#import <sys/sysctl.h>
 #import <unistd.h>
 
 extern char *sandbox_extension_issue_file(const char *extension_class,
@@ -97,9 +98,96 @@ static BOOL ReadPointer(SandboxWalk *walk, uint64_t address, uint64_t *out,
     return YES;
 }
 
+// The iPhone18,2/24B156 allproc walk has not been validated for this token
+// path. Its direct PID-hash lookup was validated on the same device by the
+// Terminus RemoteCall bring-up. Keep this route tied to that exact tuple.
+static BOOL Is17PM24B156(void) {
+    char machine[32] = {0}, build[32] = {0};
+    size_t machineSize = sizeof machine, buildSize = sizeof build;
+    return sysctlbyname("hw.machine", machine, &machineSize, NULL, 0) == 0 &&
+        sysctlbyname("kern.osversion", build, &buildSize, NULL, 0) == 0 &&
+        strcmp(machine, "iPhone18,2") == 0 && strcmp(build, "24B156") == 0;
+}
+
+static uint32_t PIDHash(uint32_t pid) {
+    pid ^= pid >> 16;
+    pid *= UINT32_C(0x7feb352d);
+    pid ^= pid >> 15;
+    pid *= UINT32_C(0x846ca68b);
+    pid ^= pid >> 16;
+    return pid;
+}
+
+static uint64_t H18PointerForAccess(uint64_t raw) {
+    // Preserve the MTE tag when a pointer is already usable. The PID hash
+    // chain can also contain a compressed 42-bit VA that needs extension.
+    const uint64_t mask = UINT64_C(0x3ffffffffff);
+    const uint64_t sign = UINT64_C(0x20000000000);
+    if (IsKernelPointer(raw) && (raw & sign)) return raw;
+    uint64_t value = raw & mask;
+    if (value & sign) value |= ~mask;
+    return (value & ~UINT64_C(0x0f00000000000000)) |
+        (raw & UINT64_C(0x0f00000000000000));
+}
+
+static BOOL FindSelfProcByPIDHash(SandboxWalk *walk, uint64_t slide,
+                                  const KRWProcessLayout *layout,
+                                  uint64_t *procOut) {
+    static const uint64_t kDescriptor = UINT64_C(0xfffffe000b8ab7f8);
+    static const uint64_t kLinkOffset = 0xa0;
+    if (layout->procPidOffset != 0x60) {
+        return Fail(walk, @"unexpected proc PID offset 0x%x",
+                    layout->procPidOffset);
+    }
+    uint64_t descriptor = 0;
+    if (!Read(walk, kDescriptor + slide, &descriptor, sizeof descriptor,
+              "PID hash descriptor")) return NO;
+    unsigned shift = (unsigned)((descriptor >> 48) & 0x3f);
+    if (shift < 32 || shift > 63) {
+        return Fail(walk, @"invalid PID hash shift %u", shift);
+    }
+    uint64_t mask = UINT64_MAX >> shift;
+    if (mask < 7 || mask > UINT32_MAX || (mask & (mask + 1)) != 0) {
+        return Fail(walk, @"invalid PID hash mask 0x%llx", mask);
+    }
+    uint64_t table = descriptor | UINT64_C(0x00ff000000000000);
+    uint32_t wanted = (uint32_t)getpid();
+    uint64_t index = PIDHash(wanted) & (uint32_t)mask;
+    if (!IsKernelPointer(table) || index + 5 > mask) {
+        return Fail(walk, @"unsafe PID hash bucket 0x%llx", index);
+    }
+
+    uint64_t rawLink = 0;
+    if (!Read(walk, table + index * sizeof(uint64_t), &rawLink,
+              sizeof rawLink, "PID hash bucket")) return NO;
+    for (unsigned chain = 0; chain < 24 && rawLink; ++chain) {
+        uint64_t link = H18PointerForAccess(rawLink);
+        if (!IsKernelPointer(link) || link < kLinkOffset) {
+            return Fail(walk, @"invalid PID hash link 0x%llx", rawLink);
+        }
+        uint64_t proc = link - kLinkOffset;
+        uint32_t pid = UINT32_MAX;
+        if (!Read(walk, proc + layout->procPidOffset, &pid, sizeof pid,
+                  "proc.p_pid")) return NO;
+        if (pid == wanted) {
+            *procOut = proc;
+            Log(walk, @"proc 0x%llx pid %u (PID hash link %u)",
+                proc, pid, chain);
+            return YES;
+        }
+        if (!Read(walk, link, &rawLink, sizeof rawLink, "PID hash next")) {
+            return NO;
+        }
+    }
+    return Fail(walk, @"PID %u absent from its kernel hash bucket", wanted);
+}
+
 // proc of this process, by walking allproc (newest first).
 static BOOL FindSelfProc(SandboxWalk *walk, const KRWProcessLayout *layout,
                          uint64_t slide, uint64_t *procOut) {
+    if (Is17PM24B156()) {
+        return FindSelfProcByPIDHash(walk, slide, layout, procOut);
+    }
     uint64_t proc = 0;
     if (!ReadPointer(walk, layout->allproc + slide, &proc, "allproc")) return NO;
     const int32_t self = getpid();

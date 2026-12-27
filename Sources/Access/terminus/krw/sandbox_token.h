@@ -9,8 +9,10 @@ NS_ASSUME_NONNULL_BEGIN
 ///
 /// The process first consumes an ordinary read-write extension for its own
 /// container. That extension's kernel record is then located through
-/// allproc -> proc -> proc_ro -> ucred -> label -> sandbox -> extension set
-/// and its path length is cleared, which makes it a prefix of every path.
+/// proc -> proc_ro -> ucred -> label -> sandbox -> extension set. The exact
+/// iPhone18,2/24B156 route resolves proc through the PID hash; other targets
+/// use allproc. Its path length is then cleared, which makes it a prefix of
+/// every path.
 /// While it is in that state the sandbox lets the process issue read-write
 /// extensions for the requested paths. Only the zero carrier is used on the
 /// record (the unsigned-max carrier is not safe on small MTE-tagged heap

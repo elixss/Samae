@@ -136,8 +136,16 @@ int terminus_sandbox_escape(void) {
         int status = krw_init(logger);
         if (status == KRWStatusSlideStaged) status = krw_init(logger);
         if (status != KRWStatusOK) {
-            RecordStatus([NSString stringWithFormat:@"krw_init failed (%d): %@",
-                status, krw_last_error()]);
+            // krw_init can fail after starting its ANE transport. Drain any
+            // pending unloads before another attempt in this app process.
+            // Save the original error first: krw_deinit clears it on success.
+            NSString *initError = [krw_last_error() copy] ?: @"unknown";
+            int closed = krw_deinit();
+            NSString *cleanupError = closed == KRWStatusOK ? @"" :
+                [NSString stringWithFormat:@"; cleanup failed (%d): %@",
+                    closed, krw_last_error()];
+            RecordStatus([NSString stringWithFormat:@"krw_init failed (%d): %@%@",
+                status, initError, cleanupError]);
             // A clean refusal (unsupported geometry, no network for the
             // kernelcache, ...) is not a crash.
             [NSFileManager.defaultManager removeItemAtURL:attemptsURL error:nil];
