@@ -98,15 +98,29 @@ static BOOL ReadPointer(SandboxWalk *walk, uint64_t address, uint64_t *out,
     return YES;
 }
 
-// The iPhone18,2/24B156 allproc walk has not been validated for this token
-// path. Its direct PID-hash lookup was validated on the same device by the
-// Terminus RemoteCall bring-up. Keep this route tied to that exact tuple.
-static BOOL Is17PM24B156(void) {
+// The A19 allproc walk has not been validated for this token path (its mutable
+// head tag-check-faulted during slow reads). The direct PID-hash lookup was
+// validated on iPhone18,2/24B156 by the Terminus RemoteCall bring-up. The
+// per-build PID-hash descriptor global is returned here; 0 means "no validated
+// PID-hash route for this tuple" and the caller falls back to the allproc walk.
+//   iPhone18,2/24B156 : 0xfffffe000b8ab7f8
+//   iPhone19,4/24B91034: 0xfffffe000b8d7a28  (proc_find @0xfffffe000b17a458
+//                        loads this global before the 0x7feb352d/0x846ca68b
+//                        PID hash; link-0x40 = p_pid, link-0xa0 = proc)
+static uint64_t PIDHashDescriptorForCurrentBuild(void) {
     char machine[32] = {0}, build[32] = {0};
     size_t machineSize = sizeof machine, buildSize = sizeof build;
-    return sysctlbyname("hw.machine", machine, &machineSize, NULL, 0) == 0 &&
-        sysctlbyname("kern.osversion", build, &buildSize, NULL, 0) == 0 &&
-        strcmp(machine, "iPhone18,2") == 0 && strcmp(build, "24B156") == 0;
+    if (sysctlbyname("hw.machine", machine, &machineSize, NULL, 0) != 0 ||
+        sysctlbyname("kern.osversion", build, &buildSize, NULL, 0) != 0) {
+        return 0;
+    }
+    if (strcmp(machine, "iPhone18,2") == 0 && strcmp(build, "24B156") == 0) {
+        return UINT64_C(0xfffffe000b8ab7f8);
+    }
+    if (strcmp(machine, "iPhone19,4") == 0 && strcmp(build, "24B91034") == 0) {
+        return UINT64_C(0xfffffe000b8d7a28);
+    }
+    return 0;
 }
 
 static uint32_t PIDHash(uint32_t pid) {
@@ -132,8 +146,7 @@ static uint64_t H18PointerForAccess(uint64_t raw) {
 
 static BOOL FindSelfProcByPIDHash(SandboxWalk *walk, uint64_t slide,
                                   const KRWProcessLayout *layout,
-                                  uint64_t *procOut) {
-    static const uint64_t kDescriptor = UINT64_C(0xfffffe000b8ab7f8);
+                                  uint64_t *procOut, uint64_t kDescriptor) {
     static const uint64_t kLinkOffset = 0xa0;
     if (layout->procPidOffset != 0x60) {
         return Fail(walk, @"unexpected proc PID offset 0x%x",
@@ -185,8 +198,10 @@ static BOOL FindSelfProcByPIDHash(SandboxWalk *walk, uint64_t slide,
 // proc of this process, by walking allproc (newest first).
 static BOOL FindSelfProc(SandboxWalk *walk, const KRWProcessLayout *layout,
                          uint64_t slide, uint64_t *procOut) {
-    if (Is17PM24B156()) {
-        return FindSelfProcByPIDHash(walk, slide, layout, procOut);
+    uint64_t pidHashDescriptor = PIDHashDescriptorForCurrentBuild();
+    if (pidHashDescriptor) {
+        return FindSelfProcByPIDHash(walk, slide, layout, procOut,
+                                     pidHashDescriptor);
     }
     uint64_t proc = 0;
     if (!ReadPointer(walk, layout->allproc + slide, &proc, "allproc")) return NO;
