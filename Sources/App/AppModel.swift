@@ -92,22 +92,32 @@ final class AppModel: ObservableObject {
     var accessMethod: String { CardStore.shared.accessMethod }
     var hasCarrier: Bool { carrierPath != nil }
     var isTerminusMode: Bool { TerminusAccess.isSupported }
-    /// Whether file access actually works now — Terminus, a carrier, an
-    /// imported token, or an unsandboxed build all count.
+    /// Full file access. The mobile-only helper is reported separately so it
+    /// cannot make system paths look available before Terminus runs.
     var accessReady: Bool {
         if Hotd0g.isUnsandboxed { return true }
         if TerminusAccess.isSupported {
-            return terminusActive || TerminusAccess.isActive || Hotd0g.hasBroadToken
+            if Hotd0g.usesMobileHelperOn17PM {
+                return Hotd0g.hasTokenCoverage(for: "/Applications") &&
+                    Hotd0g.hasTokenCoverage(for: "/private/var")
+            }
+            return terminusActive || TerminusAccess.isActive ||
+                Hotd0g.hasBroadToken
         }
         return carrierPath != nil || Hotd0g.hasBroadToken || Hotd0g.carrierHasFpid
     }
     var carrierDetail: String {
         if Hotd0g.isUnsandboxed { return L("Full access — no sandbox") }
         if TerminusAccess.isSupported {
+            if Hotd0g.usesMobileHelperOn17PM {
+                if accessReady { return L("Terminus kernel access") }
+                if Hotd0g.mobileHelperReady { return L("Mobile files via hotd0g") }
+            }
             if terminusActive || TerminusAccess.isActive {
                 return L("Terminus kernel access")
             }
             if Hotd0g.hasBroadToken { return L("Connected via sandbox token") }
+            if Hotd0g.mobileHelperReady { return L("Mobile files via hotd0g") }
             if isStartingTerminus { return L("Starting Terminus…") }
             if !terminusStatus.isEmpty { return terminusStatus }
             return L("Terminus (iOS 27.0–27.2.1)")
@@ -123,7 +133,8 @@ final class AppModel: ObservableObject {
         guard cards.isEmpty else { return }
         // On this exact target the one-shot animation tool must be able to
         // start Terminus before the file-token path consumes ANE resources.
-        // File tools and Test Access still prepare Terminus on demand.
+        // Mobile-user file tools may use hotd0g without ANE; Test Access and
+        // other system paths still prepare Terminus on demand.
         let dryRunRequested = ProcessInfo.processInfo.arguments.contains("--sbx-dry")
         let deferTerminusForAnimation = samae_animation_speed_supported() && !dryRunRequested
         Hotd0g.installLogger()
@@ -132,13 +143,25 @@ final class AppModel: ObservableObject {
         // Freeze the "no sandbox" probe before Terminus grants broad tokens.
         let unsandboxed = Hotd0g.isUnsandboxed
         if TerminusAccess.isSupported {
-            SamaeLog.shared.append("[access] Terminus mode (iOS 27.0–27.2.1, build 24A/24B); hotd0g/Splork is reserved for 27.3+")
+            if Hotd0g.usesMobileHelperOn17PM {
+                SamaeLog.shared.append("[access] 17PM/24B156: hotd0g for mobile-user files; Terminus for system paths and Animation Speed")
+            } else {
+                SamaeLog.shared.append("[access] Terminus mode (iOS 27.0–27.2.1, build 24A/24B); hotd0g/Splork is reserved for 27.3+")
+            }
             needsCarrier = false
             carrierError = nil
             if deferTerminusForAnimation {
-                SamaeLog.shared.append("[access] Terminus deferred on 17PM so Animation Speed can use the first ANE session")
+                SamaeLog.shared.append("[access] Terminus deferred on 17PM so Animation Speed can use the first ANE session; mobile-user files use hotd0g")
             } else {
                 startTerminus()
+            }
+            if Hotd0g.usesMobileHelperOn17PM && Hotd0g.bundleMismatch() {
+                let appID = Hotd0g.signingAppIdentifier
+                let bundleID = Bundle.main.bundleIdentifier ?? "?"
+                SamaeLog.shared.append("[app] signature application-identifier \(appID) does not match bundle \(bundleID); the mobile file helper will refuse XPC (4097)")
+                alertMessage = L("This build's signature uses application-identifier ") + appID
+                    + L(", but the bundle ID is ") + bundleID
+                    + L(". The mobile file helper refuses that mismatch (4097). Re-sign with a matching App ID or wildcard profile.")
             }
         } else {
             // Restore/auto-discover the carrier before the MobileGestalt token:
@@ -177,7 +200,7 @@ final class AppModel: ObservableObject {
                     + L(". The helper service refuses that mismatch (4097). Re-sign with a provisioning profile whose App ID matches the bundle ID (or a wildcard). The MobileGestalt token only covers the MobileGestalt cache; Library tools need the matching signature.")
             }
         }
-        if !deferTerminusForAnimation {
+        if !deferTerminusForAnimation || Hotd0g.usesMobileHelperOn17PM {
             await rescan(showSpinner: cards.isEmpty)
         }
         await runSelfTestIfNeeded()

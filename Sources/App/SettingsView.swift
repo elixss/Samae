@@ -143,12 +143,15 @@ struct SettingsView: View {
             }
             .themedCard()
 
-            if !model.isTerminusMode && Hotd0g.bundleMismatch() {
+            if (!model.isTerminusMode || Hotd0g.usesMobileHelperOn17PM) &&
+                Hotd0g.bundleMismatch() {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         Label(L("Signature mismatch"), systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
-                        Text(L("The signed application-identifier does not match this app's bundle ID, so siriactionsd refuses the helper connection (4097). Re-sign with a profile whose App ID matches the bundle ID. The MobileGestalt token only covers the MobileGestalt cache; Library tools need the matching signature."))
+                        Text(Hotd0g.usesMobileHelperOn17PM
+                            ? L("The signed application-identifier does not match this app's bundle ID. The mobile file helper will refuse connection (4097). Re-sign with a matching App ID or wildcard profile.")
+                            : L("The signed application-identifier does not match this app's bundle ID, so siriactionsd refuses the helper connection (4097). Re-sign with a profile whose App ID matches the bundle ID. The MobileGestalt token only covers the MobileGestalt cache; Library tools need the matching signature."))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         Text(Hotd0g.signingSummary())
@@ -175,7 +178,8 @@ struct SettingsView: View {
                 } label: {
                     ToolRow(icon: model.accessReady ? "checkmark.shield.fill" : (model.isTerminusMode ? "cpu" : "folder.badge.plus"),
                             tint: model.accessReady ? .green : .orange,
-                            title: model.accessReady ? L("Access Connected") : (model.isTerminusMode ? L("Terminus Access") : L("Set Up Access")),
+                            title: Hotd0g.usesMobileHelperOn17PM ? L("Full Access (Terminus)") :
+                                (model.accessReady ? L("Access Connected") : (model.isTerminusMode ? L("Terminus Access") : L("Set Up Access"))),
                             detail: model.carrierDetail)
                 }
                 .buttonStyle(.plain)
@@ -185,11 +189,22 @@ struct SettingsView: View {
                     }
                     .ignoresSafeArea()
                 }
+                if Hotd0g.usesMobileHelperOn17PM {
+                    Button { showCarrierPicker = true } label: {
+                        ToolRow(icon: "folder.badge.plus", tint: .teal,
+                                title: L("Mobile File Carrier"),
+                                detail: Hotd0g.carrierHasFpid
+                                    ? L("Carrier ready")
+                                    : L("Choose a folder under On My iPhone"))
+                    }
+                    .buttonStyle(.plain)
+                }
                 Button {
                     model.testAccess()
                 } label: {
                     ToolRow(icon: "stethoscope", tint: .blue,
-                            title: L("Test Access"),
+                            title: Hotd0g.usesMobileHelperOn17PM
+                                ? L("Test Full Access (Terminus)") : L("Test Access"),
                             detail: model.isTestingAccess
                                 ? L("Checking which locations Samae can read…")
                                 : L("See which system locations Samae can read"))
@@ -209,7 +224,7 @@ struct SettingsView: View {
                 if !model.accessReady {
                     if model.isTerminusMode {
                         if samae_animation_speed_supported() {
-                            Text(L("On this iPhone, Terminus starts when a file tool or Test Access needs it. Apply Animation Speed first after a restart if you plan to use it."))
+                            Text(L("Mobile files can use hotd0g on this iPhone. System paths and Test Access use Terminus. Apply Animation Speed first after a restart if you plan to use it."))
                                 .font(.footnote)
                         } else {
                             Text(L("Terminus opens full file access automatically on iOS 27.0–27.2.1. Use Test Access to check or retry."))

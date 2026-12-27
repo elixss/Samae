@@ -91,7 +91,14 @@ struct ToolsView: View {
                         title: L("Call Recording Tones"), detail: L("Silence the disclosure beeps"),
                         destination: AnyView(CallToneTool())),
             ]),
-            ToolGroup(title: "Utilities", tools: []),
+            ToolGroup(title: "Utilities", tools: [
+                ToolDef(icon: "folder", tint: .blue,
+                        title: L("File Browser"), detail: L("Browse files and inspect storage"),
+                        destination: AnyView(FileBrowserTool())),
+                ToolDef(icon: "stethoscope", tint: .orange,
+                        title: L("Diagnostics"), detail: L("Battery, crash reports and voice memos"),
+                        destination: AnyView(DiagnosticsTool())),
+            ]),
         ]
     }
 
