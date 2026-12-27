@@ -313,6 +313,12 @@ typedef struct {
     volatile uint64_t signedValues[2];
     BOOL expectDifferent;
     BOOL cooperativeCreated;
+    pthread_t cooperativePthread;
+    BOOL cooperativeJoinable;
+    BOOL originalKeysCaptured;
+    BOOL keyTransplantStarted;
+    uint64_t originalRopKey;
+    uint64_t originalJopKey;
     BOOL optionsMarked;
     BOOL resumed;
     uint32_t localSharedCacheSlide;
@@ -321,6 +327,9 @@ typedef struct {
 
 static void RCInitializePACSigner(RCDuoPACSigner *signer);
 static void RCDestroyPACSigner(RCDuoPACSigner *signer);
+static BOOL RCStopCooperativePACSigner(RCDuoPACSigner *signer,
+                                      krw_log_block_t logger,
+                                      NSError **error);
 static BOOL RCPreparePACSigner(uint64_t selfTask,
                                uint64_t ropKey, uint64_t jopKey,
                                RCDuoPACSigner *signer, NSError **error);
@@ -8094,6 +8103,10 @@ static void RCInitializePACSigner(RCDuoPACSigner *signer) {
 }
 
 static void RCDestroyPACSigner(RCDuoPACSigner *signer) {
+    if (signer->cooperativeCreated) {
+        (void)RCStopCooperativePACSigner(signer, nil, NULL);
+        return;
+    }
     if (MACH_PORT_VALID(signer->thread)) {
         kern_return_t kr = thread_terminate(signer->thread);
         if (kr != KERN_SUCCESS) {
@@ -8103,10 +8116,6 @@ static void RCDestroyPACSigner(RCDuoPACSigner *signer) {
             return;
         }
         mach_port_deallocate(mach_task_self(), signer->thread);
-    } else if (signer->cooperativeCreated) {
-        fprintf(stderr,
-            "RC DUO PAC cleanup quarantined=1 unpublished_thread=1\n");
-        return;
     }
     RCDestroyPort(signer->exceptionPort);
     free(signer->stack);
@@ -8405,13 +8414,27 @@ static BOOL RCRunningPACProbe(uint64_t selfTask, uint64_t ropKey,
     if (!passed && error) *error = RCError(89,
         @"running signer did not produce a distinct target-key signature");
 cleanup:
+    BOOL helperStopped = NO;
     if (MACH_PORT_VALID(helperMach)) {
-        thread_terminate(helperMach);
-        mach_port_deallocate(mach_task_self(), helperMach);
+        kern_return_t stopKR = thread_terminate(helperMach);
+        if (stopKR == KERN_SUCCESS) {
+            helperStopped = YES;
+            mach_port_deallocate(mach_task_self(), helperMach);
+        } else {
+            gRCDuoWorkerIOQuarantined = YES;
+            RCLog(logger,
+                @"RC DUO PAC_RUNNING quarantined=1 thread_terminate=0x%x reboot_required=1",
+                stopKR);
+        }
+    } else {
+        gRCDuoWorkerIOQuarantined = YES;
+        RCLog(logger,
+            @"RC DUO PAC_RUNNING quarantined=1 unpublished_thread=1 reboot_required=1");
     }
-    // The detached thread is no longer runnable after thread_terminate.
-    free(context);
-    return passed;
+    // The detached thread may still be spinning when termination is denied.
+    // Keep its context alive until process exit instead of freeing live data.
+    if (helperStopped) free(context);
+    return passed && helperStopped;
 }
 
 static void *RCDuoCooperativePACThread(void *rawContext) {
@@ -8420,9 +8443,16 @@ static void *RCDuoCooperativePACThread(void *rawContext) {
                           memory_order_relaxed);
     atomic_store_explicit(&context->phase, 1, memory_order_release);
     for (;;) {
-        while (atomic_load_explicit(&context->phase,
-                                    memory_order_acquire) != 2)
+        int phase = 0;
+        while ((phase = atomic_load_explicit(&context->phase,
+                                    memory_order_acquire)) != 2) {
+            if (phase == 4) {
+                atomic_store_explicit(&context->phase, 5,
+                                      memory_order_release);
+                return NULL;
+            }
             __asm__ volatile("yield");
+        }
         uint64_t first = atomic_load_explicit(&context->first,
                                                memory_order_relaxed);
         uint64_t firstModifier = atomic_load_explicit(
@@ -8484,7 +8514,11 @@ static BOOL RCPrepareCooperativePACSigner(uint64_t selfTask,
             @"cooperative signer pthread_create failed");
         return NO;
     }
-    pthread_detach(pthread);
+    // Keep a join handle. iOS 27 can deny thread_terminate even for this
+    // app-owned pthread; it must exit cooperatively after its PAC keys are
+    // restored to the originals captured below.
+    signer->cooperativePthread = pthread;
+    signer->cooperativeJoinable = YES;
     signer->cooperativeCreated = YES;
     for (unsigned tick = 0; tick < 200; ++tick) {
         if (atomic_load_explicit(&signer->cooperative->phase,
@@ -8500,12 +8534,16 @@ static BOOL RCPrepareCooperativePACSigner(uint64_t selfTask,
     }
     if (!RCResolvePortKobject(selfTask, signer->thread,
                               &signer->kernelThread, error)) return NO;
-    uint64_t originalRopKey = 0;
     uint64_t verifiedRopKey = 0, verifiedJopKey = 0;
     if (!RCRead64(signer->kernelThread + o->thread_rop_pid,
-                  &originalRopKey, error,
+                  &signer->originalRopKey, error,
                   @"cooperative signer original ROP key") ||
-        !RCWrite64(signer->kernelThread + o->thread_rop_pid, ropKey,
+        !RCRead64(signer->kernelThread + o->thread_jop_pid,
+                  &signer->originalJopKey, error,
+                  @"cooperative signer original JOP key")) return NO;
+    signer->originalKeysCaptured = YES;
+    signer->keyTransplantStarted = YES;
+    if (!RCWrite64(signer->kernelThread + o->thread_rop_pid, ropKey,
                    error, @"cooperative signer ROP key") ||
         !RCWrite64(signer->kernelThread + o->thread_jop_pid, jopKey,
                    error, @"cooperative signer JOP key") ||
@@ -8537,7 +8575,156 @@ static BOOL RCPrepareCooperativePACSigner(uint64_t selfTask,
             switchKR]);
         return NO;
     }
-    signer->expectDifferent = originalRopKey != ropKey;
+    signer->expectDifferent = signer->originalRopKey != ropKey;
+    return YES;
+}
+
+/* A pthread created by this app can be denied thread_terminate on iOS 27.
+ * Its entry LR was signed under the app's original PAC keys, so returning
+ * while the transplanted SpringBoard keys are active is unsafe. Suspend the
+ * idle signer, restore both original kernel key fields, verify them, request
+ * a cooperative exit, then join the pthread before freeing its context. */
+static BOOL RCStopCooperativePACSigner(RCDuoPACSigner *signer,
+                                      krw_log_block_t logger,
+                                      NSError **error) {
+    if (!signer || !signer->cooperativeCreated ||
+        !signer->cooperativeJoinable || !signer->cooperative ||
+        signer->optionsMarked) {
+        if (error) *error = RCError(182,
+            @"cooperative PAC signer cannot be safely stopped");
+        gRCDuoWorkerIOQuarantined = YES;
+        return NO;
+    }
+    RCDuoCoopPACContext *context = signer->cooperative;
+    int phase = atomic_load_explicit(&context->phase,
+                                     memory_order_acquire);
+    for (unsigned tick = 0; phase == 0 && tick < 200; ++tick) {
+        usleep(10000);
+        phase = atomic_load_explicit(&context->phase,
+                                     memory_order_acquire);
+    }
+    if (phase != 1) {
+        if (error) *error = RCError(182,
+            [NSString stringWithFormat:
+                @"cooperative PAC signer was not idle (phase=%d)", phase]);
+        gRCDuoWorkerIOQuarantined = YES;
+        return NO;
+    }
+    if (!MACH_PORT_VALID(signer->thread)) {
+        signer->thread = atomic_load_explicit(&context->threadPort,
+                                              memory_order_acquire);
+    }
+    BOOL suspended = NO;
+    if (signer->keyTransplantStarted) {
+        if (!signer->originalKeysCaptured || !signer->kernelThread ||
+            !MACH_PORT_VALID(signer->thread)) {
+            if (error) *error = RCError(182,
+                @"cooperative PAC signer original keys were not captured");
+            gRCDuoWorkerIOQuarantined = YES;
+            return NO;
+        }
+        kern_return_t kr = thread_suspend(signer->thread);
+        if (kr != KERN_SUCCESS) {
+            if (error) *error = RCError(182,
+                [NSString stringWithFormat:
+                    @"cooperative PAC signer suspend failed: 0x%x", kr]);
+            gRCDuoWorkerIOQuarantined = YES;
+            return NO;
+        }
+        suspended = YES;
+        const KRWDuoRemoteCallOffsets *o = &kKRWDuoRemoteCallOffsetsCurrent;
+        uint64_t ropReadback = 0, jopReadback = 0;
+        if (!RCWrite64(signer->kernelThread + o->thread_rop_pid,
+                       signer->originalRopKey, error,
+                       @"cooperative PAC signer ROP key restore") ||
+            !RCWrite64(signer->kernelThread + o->thread_jop_pid,
+                       signer->originalJopKey, error,
+                       @"cooperative PAC signer JOP key restore") ||
+            !RCRead64(signer->kernelThread + o->thread_rop_pid,
+                      &ropReadback, error,
+                      @"cooperative PAC signer ROP key readback") ||
+            !RCRead64(signer->kernelThread + o->thread_jop_pid,
+                      &jopReadback, error,
+                      @"cooperative PAC signer JOP key readback") ||
+            ropReadback != signer->originalRopKey ||
+            jopReadback != signer->originalJopKey) {
+            if (error && !*error) *error = RCError(182,
+                @"cooperative PAC signer original key readback failed");
+            // Do not resume a thread with partially restored PAC keys.
+            gRCDuoWorkerIOQuarantined = YES;
+            RCLog(logger,
+                @"RC DUO PAC cleanup quarantined=1 original_keys_restored=0 suspended=1 reboot_required=1");
+            return NO;
+        }
+        // The key restores above are themselves ANE operations. A prior
+        // post-target drain cannot cover their delayed unloads. Keep the
+        // helper suspended and its storage alive until this second drain
+        // confirms that no operation can still touch its kernel thread.
+        NSError *drainError = nil;
+        if (!RCQuiesceTransport(180000, logger, &drainError,
+                                @"cooperative PAC key restore")) {
+            if (error) *error = drainError ?: RCError(182,
+                @"cooperative PAC key restore transport did not quiesce");
+            gRCDuoWorkerIOQuarantined = YES;
+            RCLog(logger,
+                @"RC DUO PAC cleanup quarantined=1 original_keys_restored=1 second_quiesce=0 suspended=1 reboot_required=1");
+            return NO;
+        }
+        signer->keyTransplantStarted = NO;
+        RCLog(logger,
+            @"RC DUO PAC cleanup original_keys_restored=1 readback=1 second_quiesce=1 suspended=1");
+    }
+    atomic_store_explicit(&context->phase, 4, memory_order_release);
+    if (suspended) {
+        kern_return_t kr = thread_resume(signer->thread);
+        if (kr != KERN_SUCCESS) {
+            if (error) *error = RCError(182,
+                [NSString stringWithFormat:
+                    @"cooperative PAC signer resume failed: 0x%x", kr]);
+            gRCDuoWorkerIOQuarantined = YES;
+            return NO;
+        }
+    }
+    for (unsigned tick = 0; tick < 200; ++tick) {
+        if (atomic_load_explicit(&context->phase,
+                                 memory_order_acquire) == 5) break;
+        usleep(10000);
+    }
+    if (atomic_load_explicit(&context->phase,
+                             memory_order_acquire) != 5) {
+        if (error) *error = RCError(182,
+            @"cooperative PAC signer did not acknowledge exit");
+        gRCDuoWorkerIOQuarantined = YES;
+        return NO;
+    }
+    // Phase 5 is written just before the pthread's epilogue. Join on a
+    // separate queue with a bound so a PAC fault in that epilogue cannot
+    // strand the controller forever with SpringBoard state still in flight.
+    pthread_t joiningThread = signer->cooperativePthread;
+    __block int joined = -1;
+    dispatch_group_t joinGroup = dispatch_group_create();
+    dispatch_group_async(joinGroup,
+                         dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        joined = pthread_join(joiningThread, NULL);
+    });
+    BOOL joinFinished = dispatch_group_wait(joinGroup,
+        dispatch_time(DISPATCH_TIME_NOW, 5LL * NSEC_PER_SEC)) == 0;
+    if (!joinFinished || joined != 0) {
+        if (error) *error = RCError(182,
+            [NSString stringWithFormat:
+                @"cooperative PAC signer join failed or timed out: %d/%d",
+                joinFinished, joinFinished ? joined : -1]);
+        gRCDuoWorkerIOQuarantined = YES;
+        return NO;
+    }
+    if (MACH_PORT_VALID(signer->thread))
+        mach_port_deallocate(mach_task_self(), signer->thread);
+    RCDestroyPort(signer->exceptionPort);
+    free(signer->stack);
+    free(signer->cooperative);
+    RCLog(logger,
+        @"RC DUO PAC cleanup cooperative_exit=1 joined=1 quarantined=0");
+    RCInitializePACSigner(signer);
     return YES;
 }
 
@@ -8724,17 +8911,29 @@ cleanup:
     }
     BOOL quiesced = RCQuiesceTransport(
         180000, logger, &operationError, @"pac-signer-probe");
-    if (quiesced && !signer.optionsMarked)
-        RCDestroyPACSigner(&signer);
-    else
+    BOOL signerClean = !MACH_PORT_VALID(signer.thread) &&
+        !signer.cooperativeCreated;
+    if (quiesced && !signer.optionsMarked) {
+        if (signer.cooperativeCreated) {
+            signerClean = RCStopCooperativePACSigner(
+                &signer, logger, &operationError);
+        } else {
+            RCDestroyPACSigner(&signer);
+            signerClean = !MACH_PORT_VALID(signer.thread);
+        }
+    } else {
         RCLog(logger,
             @"RC DUO PAC_SIGNER_PREFLIGHT quarantined=1 reboot_required=1");
+    }
+    if (!signerClean) gRCDuoWorkerIOQuarantined = YES;
     if (MACH_PORT_VALID(selfMach))
         mach_port_deallocate(mach_task_self(), selfMach);
-    if ((!passed || !quiesced || signer.optionsMarked) && error)
+    if ((!passed || !quiesced || signer.optionsMarked ||
+         !signerClean || gRCDuoWorkerIOQuarantined) && error)
         *error = operationError ?: RCError(85,
             @"PAC signer probe did not complete");
-    return passed && quiesced && !signer.optionsMarked;
+    return passed && quiesced && !signer.optionsMarked &&
+        signerClean && !gRCDuoWorkerIOQuarantined;
 }
 
 enum {
@@ -9011,6 +9210,8 @@ static BOOL RCDuoDragEqual(RCDuoDragCallContext *context, uint64_t a,
     *equal = (uint32_t)comparison == 0;
     return YES;
 }
+
+#include "wake_fade.inc"
 
 /*
  * One-shot, in-process SpringBoard write. Remote malloc supplies a private
@@ -9659,6 +9860,7 @@ static BOOL RCDuoRunOverlay(
 
 static BOOL RCRunDuoRemoteCall(BOOL runOverlay, BOOL runDrag,
                                double coefficient,
+                               uint32_t wakeFadeMask,
                                BOOL (^shouldArm)(void),
                                void (^progress)(NSInteger),
                                pid_t *remotePID, krw_log_block_t logger,
@@ -9666,6 +9868,11 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay, BOOL runDrag,
     if (!krw_duo_remotecall_milestone_is_supported()) {
         if (error) *error = RCError(1,
             @"RemoteCall milestone requires an exact supported x1 build");
+        return NO;
+    }
+    if ((!runDrag && wakeFadeMask) ||
+        (wakeFadeMask & ~(RCDuoLiveZeroWake | RCDuoLiveZeroFade))) {
+        if (error) *error = RCError(178, @"invalid live wake/fade selection");
         return NO;
     }
     // An arm64 slice can execute PACIA as a no-op on this device. Reject it
@@ -9730,6 +9937,8 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay, BOOL runDrag,
     RCInitializePACSigner(&pacSigner);
     RCDuoExceptionMessage firstException = {0};
     RCDuoExceptionMessage returnException = {0};
+    RCDuoWakeState wakeState = {0};
+    BOOL wakeApplied = NO;
     BOOL success = NO;
 
     RCLog(logger, @"RC DUO BEGIN slide=0x%016llx", info.kernelSlide);
@@ -10240,10 +10449,25 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay, BOOL runDrag,
             &operationError);
     } else if (runDrag && validReturnTrap &&
                observedPID == springBoardPID) {
-        effectPassed = RCDuoApplyDragCoefficient(
-            &pacSigner, targetThread, targetOriginalOptions, exceptionPort,
-            &returnException, &pendingActive, coefficient, logger,
-            &operationError);
+        if (wakeFadeMask) {
+            wakeApplied = RCDuoApplyWakeFade(
+                &pacSigner, targetThread, targetOriginalOptions,
+                exceptionPort, &returnException, &pendingActive,
+                wakeFadeMask, &wakeState, logger, &operationError);
+        }
+        effectPassed = (!wakeFadeMask || wakeApplied) &&
+            RCDuoApplyDragCoefficient(
+                &pacSigner, targetThread, targetOriginalOptions,
+                exceptionPort, &returnException, &pendingActive,
+                coefficient, logger, &operationError);
+        if (!effectPassed && wakeApplied) {
+            NSError *rollbackError = nil;
+            if (!pendingActive ||
+                !RCDuoWakeRestore(&wakeState, &rollbackError)) {
+                operationError = rollbackError ?: RCError(181,
+                    @"SpringBoard wake/fade rollback could not run; reboot required");
+            }
+        }
     } else if (runOverlay && !operationError) {
         operationError = RCError(46, [NSString stringWithFormat:
             @"remote getpid preflight returned %d, expected %d",
@@ -10495,6 +10719,8 @@ cleanup:
     }
 
     BOOL helperReleaseSafe = postTargetQuiesced;
+    BOOL pacSignerClean = !MACH_PORT_VALID(pacSigner.thread) &&
+        !pacSigner.cooperativeCreated;
     if (!targetParked && !helperReleaseSafe &&
         (MACH_PORT_VALID(dummyThreadMach) ||
          MACH_PORT_VALID(pacSigner.thread))) {
@@ -10513,13 +10739,37 @@ cleanup:
                 @"RC DUO CLEANUP dummy_quarantined=1 reason=mutex-or-unload-unproven reboot_required=1");
         }
     }
-    if (MACH_PORT_VALID(pacSigner.thread)) {
+    if (MACH_PORT_VALID(pacSigner.thread) ||
+        pacSigner.cooperativeCreated) {
         if (helperReleaseSafe && !pacSigner.optionsMarked) {
-            RCDestroyPACSigner(&pacSigner);
+            if (pacSigner.cooperativeCreated) {
+                NSError *pacCleanupError = nil;
+                pacSignerClean = RCStopCooperativePACSigner(
+                    &pacSigner, logger, &pacCleanupError);
+                if (!pacSignerClean) {
+                    gRCDuoWorkerIOQuarantined = YES;
+                    operationError = RCError(183,
+                        [NSString stringWithFormat:
+                            @"SpringBoard value read back, but PAC helper was quarantined: %@; reboot required",
+                            pacCleanupError.localizedDescription ?: @"unknown cleanup error"]);
+                    success = NO;
+                }
+            } else {
+                RCDestroyPACSigner(&pacSigner);
+                pacSignerClean = !MACH_PORT_VALID(pacSigner.thread);
+            }
         } else {
+            gRCDuoWorkerIOQuarantined = YES;
+            pacSignerClean = NO;
             RCLog(logger,
                   @"RC DUO CLEANUP pac_signer_quarantined=1 reboot_required=1");
         }
+    }
+    if (runDrag && !pacSignerClean) {
+        gRCDuoWorkerIOQuarantined = YES;
+        if (!operationError) operationError = RCError(183,
+            @"PAC helper cleanup is unproven; reboot required");
+        success = NO;
     }
     if (!actionsMayBeInstalled) RCDestroyPort(exceptionPort);
     if (runDrag && success &&
@@ -10527,16 +10777,17 @@ cleanup:
          injectionPatched || targetParked || pacSigner.optionsMarked ||
          !postTargetQuiesced || !dummyMutexSafe ||
          !firstExceptionReplied || !returnExceptionReplied ||
-         !helperReleaseSafe)) {
+         !helperReleaseSafe || !pacSignerClean)) {
         // The exception action itself remains retained until reboot on the
         // validated H18 route. All other temporary state must be restored
         // before reporting the drag operation as a verified success.
         RCLog(logger,
-              @"RC DRAG CLEANUP incomplete read=%d guard=%d fields=%d injection=%d parked=%d helper_options=%d quiesced=%d dummy_safe=%d first_replied=%d return_replied=%d helper_release=%d reboot_required=1",
+              @"RC DRAG CLEANUP incomplete read=%d guard=%d fields=%d injection=%d parked=%d helper_options=%d quiesced=%d dummy_safe=%d first_replied=%d return_replied=%d helper_release=%d pac_clean=%d reboot_required=1",
               readSessionOpen, guardPatched, guardFieldsPatched,
               injectionPatched, targetParked, pacSigner.optionsMarked,
               postTargetQuiesced, dummyMutexSafe, firstExceptionReplied,
-              returnExceptionReplied, helperReleaseSafe);
+              returnExceptionReplied, helperReleaseSafe,
+              pacSignerClean);
         operationError = RCError(176,
             @"SpringBoard value matched but RemoteCall cleanup was incomplete");
         success = NO;
@@ -10553,13 +10804,13 @@ cleanup:
 
 BOOL krw_duo_remotecall_getpid(pid_t *remotePID, krw_log_block_t logger,
                                NSError **error) {
-    return RCRunDuoRemoteCall(NO, NO, 1.0, nil, nil,
+    return RCRunDuoRemoteCall(NO, NO, 1.0, 0, nil, nil,
                                remotePID, logger, error);
 }
 
 BOOL krw_duo_remote_call(void (^progress)(NSInteger),
                          krw_log_block_t logger, NSError **error) {
-    return RCRunDuoRemoteCall(YES, NO, 1.0, nil, progress,
+    return RCRunDuoRemoteCall(YES, NO, 1.0, 0, nil, progress,
                                NULL, logger, error);
 }
 
@@ -10572,6 +10823,20 @@ BOOL krw_duo_remotecall_drag_coefficient(
             @"drag update requires iPhone18,2/24B156 and 0.25...2.0");
         return NO;
     }
-    return RCRunDuoRemoteCall(NO, YES, coefficient, shouldArm,
+    return RCRunDuoRemoteCall(NO, YES, coefficient, 0, shouldArm,
                                nil, NULL, logger, error);
+}
+
+BOOL krw_duo_remotecall_live_batch(
+    double coefficient, uint32_t wakeFadeMask,
+    BOOL (^shouldArm)(void), krw_log_block_t logger, NSError **error) {
+    if (!isfinite(coefficient) || coefficient < 0.25 || coefficient > 2.0 ||
+        KRWDuoRemoteCallCurrentTarget() != KRWDuoRemoteCallTarget24B156H18 ||
+        (wakeFadeMask & ~(RCDuoLiveZeroWake | RCDuoLiveZeroFade))) {
+        if (error) *error = RCError(178,
+            @"live batch requires iPhone18,2/24B156 and admitted settings");
+        return NO;
+    }
+    return RCRunDuoRemoteCall(NO, YES, coefficient, wakeFadeMask,
+                               shouldArm, nil, NULL, logger, error);
 }

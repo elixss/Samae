@@ -9,6 +9,15 @@ visible SpringBoard overlay is in the workspace's
 coefficient operation on top of that source. It has not yet been executed on
 the device.
 
+`wake_fade.inc` adds an opt-in, bounded wake/backlight-fade candidate using
+target-side libobjc selector and ivar checks. It is not part of the upstream
+Terminus demo and has not been run on `iPhone18,2/24B156` hardware. Its
+behavioral reference is Cyanide 2's iOS 27 wake settings implementation;
+no Cyanide source file was copied.
+The candidate validates target-side Objective-C type encodings before each
+eight-byte Double write and includes the nested content wake settings when
+the scene provides them.
+
 Terminus is GPL-3.0; see `../LICENSE.txt`. The drag-slot instruction search
 is adapted from Kolbicz's
 [DarkSword-Tweaks](https://github.com/kolbicz/DarkSword-Tweaks), whose README

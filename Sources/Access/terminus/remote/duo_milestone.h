@@ -166,4 +166,13 @@ FOUNDATION_EXPORT BOOL krw_duo_remotecall_drag_coefficient(
     double coefficient, BOOL (^ _Nullable shouldArm)(void),
     krw_log_block_t _Nullable logger, NSError **error);
 
+/// Candidate one-shot batch: drag plus optional wake/backlight-fade changes.
+/// Bit 0 zeroes wake animation; bit 1 zeroes backlight fade. Every selected
+/// field is snapshotted, written and compared in SpringBoard, with rollback
+/// on partial failure. The iPhone18,2/24B156 effect awaits device testing.
+FOUNDATION_EXPORT BOOL krw_duo_remotecall_live_batch(
+    double coefficient, uint32_t wakeFadeMask,
+    BOOL (^ _Nullable shouldArm)(void),
+    krw_log_block_t _Nullable logger, NSError **error);
+
 NS_ASSUME_NONNULL_END

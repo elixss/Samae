@@ -10,13 +10,59 @@
 #import "terminus/remote/duo_worker_io.h"
 
 #import <UIKit/UIKit.h>
+#import <fcntl.h>
 #import <math.h>
+#import <pthread.h>
 #import <stdatomic.h>
+#import <sys/stat.h>
 #import <sys/sysctl.h>
 #import <sys/time.h>
+#import <unistd.h>
 
 extern NSObject *SamaeTerminusRunGate(void);
 static _Atomic bool gAnimationAttemptedInProcess = false;
+static pthread_mutex_t gLiveLogMutex = PTHREAD_MUTEX_INITIALIZER;
+static const off_t kLiveLogLimit = 4 * 1024 * 1024;
+
+// Every kernel/RemoteCall step is appended to a bounded, fsynced file. The
+// in-memory session log and NSLog can disappear when the device restarts.
+// Keep this separate from the boot marker so a failed run remains diagnosable.
+static void AnimationDurableLog(NSString *line) {
+    if (!line.length) return;
+    NSURL *documents = [NSFileManager.defaultManager
+        URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask]
+        .firstObject;
+    if (!documents) return;
+    NSURL *url = [documents URLByAppendingPathComponent:@"samae-live-rc.log"];
+    NSString *bounded = line.length > 2048 ?
+        [[line substringToIndex:2048] stringByAppendingString:@" [truncated]"] : line;
+    NSData *encoded = [[bounded stringByAppendingString:@"\n"]
+        dataUsingEncoding:NSUTF8StringEncoding];
+    if (!encoded.length) return;
+    pthread_mutex_lock(&gLiveLogMutex);
+    int fd = open(url.fileSystemRepresentation,
+                  O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW,
+                  0600);
+    if (fd >= 0) {
+        struct stat info = {0};
+        if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode) &&
+            info.st_nlink == 1 && info.st_size >= 0 &&
+            info.st_size <= kLiveLogLimit &&
+            encoded.length <= (NSUInteger)(kLiveLogLimit - info.st_size)) {
+            const uint8_t *bytes = encoded.bytes;
+            NSUInteger offset = 0;
+            while (offset < encoded.length) {
+                ssize_t count = write(fd, bytes + offset,
+                                      encoded.length - offset);
+                if (count <= 0) break;
+                offset += (NSUInteger)count;
+            }
+            if (offset == encoded.length) (void)fsync(fd);
+        }
+        close(fd);
+    }
+    pthread_mutex_unlock(&gLiveLogMutex);
+}
 
 static NSString *AnimationSysctlString(const char *name) {
     char value[128] = {0};
@@ -69,6 +115,7 @@ static BOOL AnimationAlreadyAttempted(NSString *boot) {
 static void AnimationError(NSString **error, NSString *message) {
     if (error) *error = message;
     NSLog(@"[Samae Animation] %@", message);
+    AnimationDurableLog([@"ERROR " stringByAppendingString:message ?: @"unknown"]);
 }
 
 @interface SamaeAnimationForegroundMonitor : NSObject {
@@ -175,7 +222,9 @@ bool samae_animation_speed_requires_reboot(void) {
            AnimationAlreadyAttempted(boot);
 }
 
-static bool AnimationApplyWithGate(double coefficient, NSString **error,
+static bool AnimationApplyWithGate(double coefficient, bool zeroWake,
+                                    bool zeroBacklightFade,
+                                    NSString **error,
                                     SamaeAnimationForegroundMonitor *monitor) {
     @synchronized (SamaeTerminusRunGate()) {
         if (!samae_animation_speed_supported()) {
@@ -216,7 +265,11 @@ static bool AnimationApplyWithGate(double coefficient, NSString **error,
 
         krw_log_block_t logger = ^(NSString *line) {
             NSLog(@"[Samae Animation] %@", line);
+            AnimationDurableLog(line);
         };
+        AnimationDurableLog([NSString stringWithFormat:
+            @"BEGIN boot=%@ coefficient=%.4f wake=%d fade=%d target=iPhone18,2/24B156",
+            boot, coefficient, zeroWake, zeroBacklightFade]);
         int init = krw_init(logger);
         if (init == KRWStatusSlideStaged) init = krw_init(logger);
         if (init != KRWStatusOK) {
@@ -240,6 +293,7 @@ static bool AnimationApplyWithGate(double coefficient, NSString **error,
                 tokenError ?: @"unknown", closed]);
             return false;
         }
+        AnimationDurableLog(@"TOKENS consumed or issued in active KRW session");
 
         if (!AnimationMonitorIsActive(monitor)) {
             int closed = krw_deinit();
@@ -261,17 +315,24 @@ static bool AnimationApplyWithGate(double coefficient, NSString **error,
         BOOL connected = RCDuoWorkerIOConnect(&io, NULL, &operationError);
         BOOL attached = connected &&
             krw_duo_attach_worker_io(&io, &operationError);
+        AnimationDurableLog([NSString stringWithFormat:
+            @"WORKER connected=%d attached=%d", connected, attached]);
         BOOL foregroundAtArm = AnimationMonitorIsActive(monitor);
         if (attached && !foregroundAtArm) {
             operationError = [NSError errorWithDomain:@"SamaeAnimation"
                 code:1 userInfo:@{NSLocalizedDescriptionKey:
                     @"Samae left the foreground before SpringBoard RemoteCall"}];
         }
+        uint32_t liveMask = (zeroWake ? 1u : 0u) |
+            (zeroBacklightFade ? 2u : 0u);
         BOOL applied = attached && foregroundAtArm &&
-            krw_duo_remotecall_drag_coefficient(
-            coefficient, ^BOOL {
+            krw_duo_remotecall_live_batch(
+            coefficient, liveMask, ^BOOL {
                 return AnimationMonitorIsActive(monitor);
             }, logger, &operationError);
+        AnimationDurableLog([NSString stringWithFormat:
+            @"REMOTE returned applied=%d foreground=%d", applied,
+            foregroundAtArm]);
         if (attached) krw_duo_detach_worker_io();
 
         BOOL quarantined = krw_duo_worker_io_quarantined();
@@ -295,22 +356,32 @@ static bool AnimationApplyWithGate(double coefficient, NSString **error,
         int closed = quarantined ? KRWStatusNotReady : krw_deinit();
         BOOL success = applied && !quarantined &&
             closed == KRWStatusOK;
+        AnimationDurableLog([NSString stringWithFormat:
+            @"CLEANUP quiesced=%d worker_joined=%d worker_clean=%d quarantine=%d deinit=%d success=%d",
+            quiesced, workerJoined, workerCleanObserved, quarantined,
+            closed, success]);
         if (!success) {
             NSString *reason = operationError.localizedDescription ?:
                 @"SpringBoard value was not verified";
+            NSString *recovery = quarantined ?
+                @"Close Samae, then reboot before retrying." :
+                @"Reboot before retrying.";
             AnimationError(error, [NSString stringWithFormat:
-                @"Animation update failed: %@ (quarantined=%d, quiesced=%d, worker_joined=%d, worker_clean=%d, cleanup=%d). Reboot before retrying.",
+                @"Animation run incomplete: %@ (quarantined=%d, quiesced=%d, worker_joined=%d, worker_clean=%d, cleanup=%d). %@ The visible change may already be active.",
                 reason, quarantined, quiesced, workerJoined,
-                workerCleanObserved, closed]);
+                workerCleanObserved, closed, recovery]);
             return false;
         }
         NSLog(@"[Samae Animation] coefficient %.3f verified; reboot resets to stock",
               coefficient);
+        AnimationDurableLog([NSString stringWithFormat:
+            @"PASS coefficient=%.4f readback=1", coefficient]);
         return true;
     }
 }
 
-bool samae_animation_speed_apply(double coefficient, NSString **error) {
+bool samae_live_tweaks_apply(double coefficient, bool zeroWake,
+                            bool zeroBacklightFade, NSString **error) {
     // UIKit calls and Main Queue synchronization stay outside the Terminus
     // gate. A foreground file operation may hold that gate on Main; doing a
     // dispatch_sync(Main) from inside it would deadlock both paths.
@@ -327,10 +398,15 @@ bool samae_animation_speed_apply(double coefficient, NSString **error) {
     }
     BOOL result = NO;
     @try {
-        result = AnimationApplyWithGate(coefficient, error, monitor);
+        result = AnimationApplyWithGate(coefficient, zeroWake,
+                                       zeroBacklightFade, error, monitor);
     } @finally {
         AnimationEndBackgroundTask(backgroundTask);
         AnimationStopForegroundMonitor(monitor);
     }
     return result;
+}
+
+bool samae_animation_speed_apply(double coefficient, NSString **error) {
+    return samae_live_tweaks_apply(coefficient, false, false, error);
 }

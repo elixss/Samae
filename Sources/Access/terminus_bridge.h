@@ -51,4 +51,12 @@ bool samae_animation_speed_requires_reboot(void);
 bool samae_animation_speed_apply(double coefficient,
                                  NSString * _Nullable * _Nullable error);
 
+// One-shot batch on the same exact target. 1.0 leaves drag at stock speed;
+// zeroWake and zeroBacklightFade opt into additional SpringBoard in-memory
+// changes. These two candidates need visual validation on 24B156 before a
+// release UI may claim they work. A reboot restores the original behavior.
+bool samae_live_tweaks_apply(double coefficient, bool zeroWake,
+                            bool zeroBacklightFade,
+                            NSString * _Nullable * _Nullable error);
+
 #endif
