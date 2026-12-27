@@ -6,6 +6,7 @@
 import Darwin
 import Foundation
 import SwiftUI
+import UIKit
 
 private struct BrowserEntry: Identifiable, Hashable {
     enum Kind: Hashable { case directory, file, link, other }
@@ -162,6 +163,7 @@ private enum BrowserReader {
 
 struct FileBrowserTool: View {
     @AppStorage(AppThemeStore.key) private var themeID = "default"
+    @ObservedObject private var history = FileBrowserHistory.shared
     @State private var customPath = ""
 
     private let mobileLocations: [(name: String, path: String, icon: String)] = [
@@ -189,6 +191,31 @@ struct FileBrowserTool: View {
                              detail: L("Browse files Samae can read on this device."))
             }
             .samaeBannerRow()
+            if !history.favorites.isEmpty {
+                Section(L("Favorite folders")) {
+                    ForEach(history.favorites, id: \.self) { saved in
+                        NavigationLink { BrowserDirectoryView(path: saved) } label: {
+                            savedPathRow(saved, symbol: "star.fill")
+                        }
+                    }
+                }
+                .themedCard()
+            }
+            if !history.recentDirectories.isEmpty {
+                Section {
+                    ForEach(history.recentDirectories, id: \.self) { saved in
+                        NavigationLink { BrowserDirectoryView(path: saved) } label: {
+                            savedPathRow(saved, symbol: "clock")
+                        }
+                    }
+                    Button(L("Clear recent folders")) { history.clearRecent() }
+                } header: {
+                    Text(L("Recent folders"))
+                } footer: {
+                    Text(L("Saved paths are checked again when opened; history does not grant file access."))
+                }
+                .themedCard()
+            }
             Section {
                 ForEach(Array(mobileLocations.enumerated()), id: \.offset) { _, location in
                     NavigationLink {
@@ -244,11 +271,30 @@ struct FileBrowserTool: View {
         .navigationTitle(L("File Browser"))
         .navigationBarTitleDisplayMode(.inline)
         .themedScreenBackground(themeID)
+        .task {
+            await Task.detached(priority: .utility) {
+                FileBrowserZIPExporter.cleanupStaleExports()
+            }.value
+        }
+    }
+
+    private func savedPathRow(_ path: String, symbol: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).frame(width: 24).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text((path as NSString).lastPathComponent.isEmpty ? "/" :
+                     (path as NSString).lastPathComponent)
+                    .lineLimit(1)
+                Text(path).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
     }
 }
 
 private struct BrowserDirectoryView: View {
     @AppStorage(AppThemeStore.key) private var themeID = "default"
+    @ObservedObject private var history = FileBrowserHistory.shared
     let path: String
     @State private var entries: [BrowserEntry] = []
     @State private var hasMore = false
@@ -280,6 +326,7 @@ private struct BrowserDirectoryView: View {
                     } label: {
                         Label(L("Disk Usage & Largest Files"), systemImage: "chart.bar.doc.horizontal")
                     }
+                    BrowserZIPExportControl(path: path, title: L("Export folder as ZIP"))
                 }
                 .themedCard()
                 Section {
@@ -309,6 +356,15 @@ private struct BrowserDirectoryView: View {
         .navigationTitle((path as NSString).lastPathComponent.isEmpty ? "/" : (path as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
         .themedScreenBackground(themeID)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { history.toggleFavorite(path) } label: {
+                    Image(systemName: history.isFavorite(path) ? "star.fill" : "star")
+                }
+                .accessibilityLabel(history.isFavorite(path) ?
+                    L("Remove favorite") : L("Add favorite"))
+            }
+        }
         .task(id: "\(path):\(limit)") { await reload() }
         .refreshable { await reload() }
     }
@@ -342,6 +398,7 @@ private struct BrowserDirectoryView: View {
             entries = value.entries
             hasMore = value.hasMore
             capped = value.capped
+            history.visitDirectory(path)
         case .failure(let error):
             entries = []
             hasMore = false
@@ -376,6 +433,7 @@ private struct BrowserFileView: View {
                     }
                     .buttonStyle(.bordered)
                 }
+                BrowserZIPExportControl(path: path, title: L("Export file as ZIP"))
                 if let content {
                     Text(content).font(.system(.caption, design: .monospaced))
                         .textSelection(.enabled)
@@ -400,6 +458,90 @@ private struct BrowserFileView: View {
             switch result {
             case .success(let text): content = text
             case .failure(let error): errorText = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct BrowserZIPShareSheet: UIViewControllerRepresentable {
+    let archive: FileBrowserZIPExport
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(
+            activityItems: [archive.url], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in
+            archive.cleanUp()
+        }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController,
+                                context: Context) {}
+}
+
+private struct BrowserZIPExportControl: View {
+    let path: String
+    let title: String
+    @State private var exporting = false
+    @State private var operation: Task<FileBrowserZIPExport, Error>?
+    @State private var archive: FileBrowserZIPExport?
+    @State private var message: String?
+    @State private var visible = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { start() } label: {
+                Label(title, systemImage: "square.and.arrow.up")
+            }
+            .disabled(exporting)
+            if exporting {
+                HStack {
+                    ProgressView()
+                    Text(L("Preparing a bounded ZIP copy…"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    Button(L("Cancel")) { operation?.cancel() }
+                }
+            }
+        }
+        .sheet(item: $archive) { value in
+            BrowserZIPShareSheet(archive: value)
+        }
+        .alert(L("ZIP Export"), isPresented: Binding(
+            get: { message != nil },
+            set: { if !$0 { message = nil } }
+        )) {
+            Button(L("OK")) { message = nil }
+        } message: {
+            Text(message ?? "")
+        }
+        .onAppear { visible = true }
+        .onDisappear {
+            visible = false
+            operation?.cancel()
+        }
+    }
+
+    @MainActor private func start() {
+        guard !exporting else { return }
+        exporting = true
+        let source = path
+        let work = Task.detached(priority: .utility) {
+            try await FileBrowserZIPExporter.makeArchive(of: source)
+        }
+        operation = work
+        Task {
+            let result = await work.result
+            operation = nil
+            exporting = false
+            switch result {
+            case .success(let value):
+                if visible { archive = value }
+                else { value.cleanUp() }
+            case .failure(let error):
+                if !(error is CancellationError) && visible {
+                    message = error.localizedDescription
+                }
             }
         }
     }

@@ -98,6 +98,9 @@ struct ToolsView: View {
                 ToolDef(icon: "stethoscope", tint: .orange,
                         title: L("Diagnostics"), detail: L("Battery, crash reports and voice memos"),
                         destination: AnyView(DiagnosticsTool())),
+                ToolDef(icon: "bell.fill", tint: .purple,
+                        title: L("Ringtones"), detail: L("Import local audio as a native ringtone"),
+                        destination: AnyView(NativeRingtoneTool())),
             ]),
         ]
     }

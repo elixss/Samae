@@ -27,6 +27,19 @@ struct AnimationSpeedTool: View {
             }
             .samaeBannerRow()
 
+            if requiresReboot {
+                Section {
+                    Label(L("Animation attempt used this boot"),
+                          systemImage: "lock.circle.fill")
+                        .font(.headline)
+                        .foregroundStyle(.orange)
+                    Text(L("The control is locked until a full iPhone restart. The restart also restores stock speed."))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .themedCard()
+            }
+
             Section {
                 HStack {
                     Text(L("Speed"))
@@ -52,7 +65,8 @@ struct AnimationSpeedTool: View {
                 Button {
                     apply()
                 } label: {
-                    Label(applying ? L("Applying…") : L("Apply for this boot"),
+                    Label(applying ? L("Applying…") :
+                            (requiresReboot ? L("Restart required") : L("Apply for this boot")),
                           systemImage: "bolt.fill")
                 }
                 .disabled(applying || requiresReboot || !supported)

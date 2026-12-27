@@ -107,9 +107,61 @@ enum AppDataBackupStore {
             } && !id.contains("..")
     }
 
+    private static func pinnedXattr(_ fd: Int32, name: String) throws -> Data? {
+        let length = fgetxattr(fd, name, nil, 0, 0, 0)
+        if length < 0 {
+            if [ENOATTR, ENOTSUP, EPERM, EACCES].contains(errno) { return nil }
+            throw AppDataBackupError.io(L("Could not inspect the app container identity attribute."))
+        }
+        guard length > 0 else { return nil }
+        guard length <= 4096 else {
+            throw AppDataBackupError.invalid(L("The app container identity attribute is oversized."))
+        }
+        var value = Data(count: length)
+        let read = value.withUnsafeMutableBytes { raw -> Int in
+            fgetxattr(fd, name, raw.baseAddress, raw.count, 0, 0)
+        }
+        guard read == length else {
+            throw AppDataBackupError.invalid(L("The app container identity attribute changed while reading it."))
+        }
+        return value
+    }
+
+    private static func strictXattrIdentifier(_ data: Data,
+                                              structured: Bool) throws -> String {
+        var bytes = Array(data)
+        while bytes.last == 0 { bytes.removeLast() }
+        guard !bytes.contains(0), let text = String(bytes: bytes, encoding: .utf8) else {
+            throw AppDataBackupError.invalid(L("The app container identity attribute is malformed."))
+        }
+        if !structured {
+            let id = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard validBundleID(id), id == text else {
+                throw AppDataBackupError.invalid(L("The app container identifier attribute is malformed."))
+            }
+            return id
+        }
+        // iOS 27.2+ stores a text record with one `identifier:` line and an
+        // internal MCM UUID. The latter is not the container directory UUID
+        // (verified on iPhone18,2/24B156), so validate its format only.
+        let lines = text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        let identifiers = lines.filter { $0.hasPrefix("identifier:") }
+            .map { String($0.dropFirst("identifier:".count)).trimmingCharacters(in: .whitespaces) }
+        let uuids = lines.filter { $0.hasPrefix("uuid:") }
+            .map { String($0.dropFirst("uuid:".count)).trimmingCharacters(in: .whitespaces) }
+        guard identifiers.count == 1, validBundleID(identifiers[0]),
+              uuids.count <= 1,
+              uuids.isEmpty || UUID(uuidString: uuids[0]) != nil else {
+            throw AppDataBackupError.invalid(L("The app container identity record is ambiguous."))
+        }
+        return identifiers[0]
+    }
+
     /// Resolve the current app container again for every operation. A backup
     /// never grants authority over a path saved in its manifest.
-    private static func container(for target: AppDataTarget) throws -> PinnedContainer {
+    private static func container(for target: AppDataTarget,
+                                  requireIndependentQuery: Bool = false) throws -> PinnedContainer {
         guard target.bundleID != Bundle.main.bundleIdentifier,
               validBundleID(target.bundleID),
               let path = ContainerLookup.dataContainer(forApp: target.bundleID) else {
@@ -131,19 +183,43 @@ enum AppDataBackupStore {
             throw AppDataBackupError.invalid(L("The app data container changed while opening it."))
         }
         do {
-            // MCM's own metadata is the authority for this container. A
-            // Preferences plist with the same bundle ID is not sufficient.
+            // MCM attributes are bound to this pinned directory even when
+            // the metadata plist is root-only (iOS 27.2+). Preferences files
+            // are never used as identity evidence for a restore.
+            var evidence: [String] = []
+            if let raw = try pinnedXattr(fd, name: "com.apple.containermanager.identifier") {
+                evidence.append(try strictXattrIdentifier(raw, structured: false))
+            }
+            if let raw = try pinnedXattr(fd, name: "com.apple.containermanager.identity") {
+                evidence.append(try strictXattrIdentifier(raw, structured: true))
+            }
             let metadataFD = openat(fd, ".com.apple.mobile_container_manager.metadata.plist",
                                     O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-            guard metadataFD >= 0 else {
-                throw AppDataBackupError.invalid(L("The app container has no verifiable MCM identity."))
+            if metadataFD >= 0 {
+                defer { _ = close(metadataFD) }
+                let bytes = try readPinnedFile(metadataFD, limit: 1_048_576)
+                guard let metadata = try PropertyListSerialization.propertyList(
+                    from: bytes, options: [], format: nil) as? [String: Any],
+                      let id = metadata["MCMMetadataIdentifier"] as? String,
+                      validBundleID(id) else {
+                    throw AppDataBackupError.invalid(L("The app container MCM metadata is malformed."))
+                }
+                evidence.append(id)
+            } else if ![ENOENT, EACCES, EPERM].contains(errno) {
+                throw AppDataBackupError.io(L("Could not inspect the app container MCM metadata."))
             }
-            defer { _ = close(metadataFD) }
-            let bytes = try readPinnedFile(metadataFD, limit: 1_048_576)
-            guard let metadata = try PropertyListSerialization.propertyList(
-                from: bytes, options: [], format: nil) as? [String: Any],
-                  metadata["MCMMetadataIdentifier"] as? String == target.bundleID else {
+            guard !evidence.isEmpty, evidence.allSatisfy({ $0 == target.bundleID }) else {
                 throw AppDataBackupError.invalid(L("The app container MCM identity did not match."))
+            }
+            if requireIndependentQuery {
+                let queryMatches = path.withCString { pathPointer in
+                    target.bundleID.withCString { identifierPointer in
+                        samae_appdata_mcm_query_matches(pathPointer, identifierPointer, fd)
+                    }
+                }
+                guard queryMatches == 1 else {
+                    throw AppDataBackupError.invalid(L("Container Manager could not independently confirm this app data folder."))
+                }
             }
             return PinnedContainer(path: path, fd: fd, info: pinned)
         } catch {
@@ -155,6 +231,12 @@ enum AppDataBackupStore {
     private static func fileInfo(_ path: String) -> stat? {
         var info = stat()
         return lstat(path, &info) == 0 ? info : nil
+    }
+
+    /// Read-only preflight for the stricter Restore path. Backup needs one
+    /// pinned MCM identity; Restore requires a fresh independent MCM query.
+    static func verifyRestoreIdentity(for target: AppDataTarget) throws {
+        _ = try container(for: target, requireIndependentQuery: true)
     }
 
     private static func pinDirectory(_ path: String) throws -> PinnedContainer {
@@ -658,7 +740,7 @@ enum AppDataBackupStore {
         guard targetManifest.sourceOS == ProcessInfo.processInfo.operatingSystemVersionString else {
             throw AppDataBackupError.invalid(L("This app backup was made on another iOS build."))
         }
-        let destination = try container(for: target)
+        let destination = try container(for: target, requireIndependentQuery: true)
         let safety = try makeBackup(for: target, allowEmpty: true)
         let safetyManifest = try loadManifest(safety, verifyFiles: true)
         guard safetyManifest.containerUUID == URL(fileURLWithPath: destination.path).lastPathComponent else {
@@ -739,7 +821,7 @@ enum AppDataBackupStore {
             throw AppDataBackupError.invalid(L("The interrupted restore journal is invalid."))
         }
         let target = AppDataTarget(bundleID: journal.bundleID, name: journal.bundleID)
-        let destination = try container(for: target)
+        let destination = try container(for: target, requireIndependentQuery: true)
         guard URL(fileURLWithPath: destination.path).lastPathComponent == journal.containerUUID else {
             throw AppDataBackupError.invalid(L("The app container changed since the interrupted restore."))
         }
