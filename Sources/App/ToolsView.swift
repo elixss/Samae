@@ -39,6 +39,9 @@ struct ToolsView: View {
     private var groups: [ToolGroup] {
         [
             ToolGroup(title: "Display & Interface", tools: [
+                ToolDef(icon: "speedometer", tint: .mint,
+                        title: L("Animation Speed"), detail: L("Speed up SpringBoard transitions"),
+                        destination: AnyView(AnimationSpeedTool())),
                 ToolDef(icon: "rectangle.ratio.3.to.4", tint: .indigo,
                         title: L("Change Resolution"), detail: L("Set a custom render resolution"),
                         destination: AnyView(ResolutionTool())),

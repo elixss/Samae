@@ -208,8 +208,13 @@ struct SettingsView: View {
             } footer: {
                 if !model.accessReady {
                     if model.isTerminusMode {
-                        Text(L("Terminus opens full file access automatically on iOS 27.0–27.2.1. Use Test Access to check or retry."))
-                            .font(.footnote)
+                        if samae_animation_speed_supported() {
+                            Text(L("On this iPhone, Terminus starts when a file tool or Test Access needs it. Apply Animation Speed first after a restart if you plan to use it."))
+                                .font(.footnote)
+                        } else {
+                            Text(L("Terminus opens full file access automatically on iOS 27.0–27.2.1. Use Test Access to check or retry."))
+                                .font(.footnote)
+                        }
                     } else {
                         Text(L("Pick any folder under On My iPhone. Samae only uses its FileProvider identifier; its contents are never read."))
                             .font(.footnote)

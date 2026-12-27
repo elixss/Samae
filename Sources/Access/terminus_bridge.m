@@ -13,6 +13,15 @@ extern int64_t sandbox_extension_consume(const char *token);
 static NSArray<NSString *> *gConsumedPaths;
 static NSString *gLastStatus = @"";
 
+// Shared by token issuance and the one-shot live SpringBoard bridge. Both
+// paths use the process-wide Terminus KRW transport and cannot overlap.
+NSObject *SamaeTerminusRunGate(void) {
+    static NSObject *gate;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ gate = [NSObject new]; });
+    return gate;
+}
+
 static NSString *SysctlString(const char *name) {
     char value[128] = {0};
     size_t size = sizeof value - 1;
@@ -88,6 +97,39 @@ static BOOL ConsumeTokens(NSDictionary<NSString *, NSString *> *tokens) {
     return escaped;
 }
 
+bool terminus_issue_tokens_in_active_session(NSString **error) {
+    if (!krw_is_ready()) {
+        if (error) *error = @"Terminus KRW is not initialized";
+        return false;
+    }
+    krw_log_block_t logger = ^(NSString *line) {
+        NSLog(@"[Terminus] %@", line);
+    };
+    NSString *failure = nil;
+    NSDictionary<NSString *, NSString *> *tokens = krw_sandbox_issue_tokens(
+        @[@"/", @"/private/var"], logger, &failure);
+    if (!tokens.count) {
+        if (error) *error = failure ?: @"sandbox tokens were not issued";
+        RecordStatus([NSString stringWithFormat:@"live session token issue failed: %@",
+            failure ?: @"unknown"]);
+        return false;
+    }
+    NSString *boot = BootIdentity();
+    if (!boot.length || ![@{@"boot": boot, @"tokens": tokens}
+            writeToURL:TokenURL() atomically:YES]) {
+        if (error) *error = @"sandbox tokens could not be cached for this boot";
+        RecordStatus(@"live session tokens issued but cache write failed");
+        return false;
+    }
+    if (!ConsumeTokens(tokens)) {
+        if (error) *error = @"sandbox tokens were issued but file access stayed closed";
+        RecordStatus(@"live session tokens issued but sandbox stayed closed");
+        return false;
+    }
+    RecordStatus(@"OK: sandbox tokens consumed during live session");
+    return true;
+}
+
 bool terminus_os_supported(void) {
     NSString *build = SysctlString("kern.osversion");
     return [build hasPrefix:@"24A"] || [build hasPrefix:@"24B"];
@@ -114,6 +156,7 @@ bool terminus_consume_cached_tokens(void) {
 static const NSInteger kMaximumUnfinishedAttempts = 2;
 
 int terminus_sandbox_escape(void) {
+  @synchronized (SamaeTerminusRunGate()) {
     @autoreleasepool {
         gConsumedPaths = nil;
         gLastStatus = @"";
@@ -174,6 +217,7 @@ int terminus_sandbox_escape(void) {
             @"tokens issued but the sandbox is still closed");
         return escaped ? 0 : -3;
     }
+  }
 }
 
 NSArray<NSString *> *terminus_consumed_paths(void) {

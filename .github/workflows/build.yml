@@ -53,7 +53,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
           xcodebuild -project Samae.xcodeproj -scheme Samae \
-            -configuration Release -sdk iphoneos ARCHS=arm64 \
+            -configuration Release -sdk iphoneos -arch arm64e \
             CODE_SIGNING_ALLOWED=NO \
             CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/build" build
 

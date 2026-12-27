@@ -32,10 +32,23 @@ int terminus_sandbox_escape(void);
 
 // Root paths (typically "/" and "/private/var") whose tokens were consumed by
 // the most recent successful cached/full run. Empty before a successful run.
-NSArray<NSString *> *terminus_consumed_paths(void);
+NSArray<NSString *> * _Nonnull terminus_consumed_paths(void);
 
 // Last bridge status line ("OK: ...", "krw_init failed ...", "disabled: ...").
 // Empty before a run.
-NSString *terminus_last_status(void);
+NSString * _Nonnull terminus_last_status(void);
+
+// Used by the one-shot SpringBoard path while KRW is still initialized.
+// Issues, caches and consumes the same file-access tokens as the normal path.
+bool terminus_issue_tokens_in_active_session(NSString * _Nullable * _Nullable error);
+
+// Exact iPhone18,2/24B156 one-shot live SpringBoard animation speed.
+// 1.0 is stock, values below 1.0 are faster. This uses a boot-scoped
+// RemoteCall handler and therefore permits only one attempt per boot.
+// A reboot restores the stock in-memory speed.
+bool samae_animation_speed_supported(void);
+bool samae_animation_speed_requires_reboot(void);
+bool samae_animation_speed_apply(double coefficient,
+                                 NSString * _Nullable * _Nullable error);
 
 #endif

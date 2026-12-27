@@ -89,6 +89,10 @@
 		686752BEC30783DAB88809B7 /* SamaeWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 9007D22C660F0307EA895822 /* SamaeWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		6BFB30A0963EF0BEE53E2CFE /* ToolsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 462F8E921BFE4796F2CCA65A /* ToolsView.swift */; };
 		6C5C31A3A96D8C4D8BF653B5 /* terminus_bridge.m in Sources */ = {isa = PBXBuildFile; fileRef = 362EAFB18EFBE00EB2CFF215 /* terminus_bridge.m */; };
+		D47AC291E4CD4132BECAEEB0 /* terminus_animation_bridge.m in Sources */ = {isa = PBXBuildFile; fileRef = F53B9D020D5C453F9C1B2431 /* terminus_animation_bridge.m */; };
+		95F465D0D4D1448B83ACA6BF /* duo_milestone.m in Sources */ = {isa = PBXBuildFile; fileRef = 083B29F1312647E0846C730D /* duo_milestone.m */; };
+		115AFDFD801649D0B202B048 /* duo_worker_io.m in Sources */ = {isa = PBXBuildFile; fileRef = 5BED5B81212E42E2B16ABD74 /* duo_worker_io.m */; };
+		3161F02A78C94190ADC552CE /* AnimationSpeedTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14694EBBCE79483BA2C18502 /* AnimationSpeedTool.swift */; };
 		6E8AE90EA7446390A33E0464 /* AppSourceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96FDA85F8C00984194EB2E0C /* AppSourceManager.swift */; };
 		74588072082A4D00EBE7C100 /* CategoryList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 935A7B9B4029D73676AFA723 /* CategoryList.swift */; };
 		7E5E68EEAFCEC00CEFBBFD85 /* LockScreenTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79958A1FEF5C44BBBC9960EE /* LockScreenTool.swift */; };
@@ -276,6 +280,13 @@
 		34C3E03B62EF4F3A54CEEBD8 /* CloudGalleryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudGalleryManager.swift; sourceTree = "<group>"; };
 		35A2213EB4D66228AA7ACA30 /* AccessBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessBridge.swift; sourceTree = "<group>"; };
 		362EAFB18EFBE00EB2CFF215 /* terminus_bridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = terminus_bridge.m; sourceTree = "<group>"; };
+		F53B9D020D5C453F9C1B2431 /* terminus_animation_bridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = terminus_animation_bridge.m; sourceTree = "<group>"; };
+		083B29F1312647E0846C730D /* duo_milestone.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = duo_milestone.m; sourceTree = "<group>"; };
+		7833A04985994D5192DB7AE5 /* duo_milestone.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = duo_milestone.h; sourceTree = "<group>"; };
+		5BED5B81212E42E2B16ABD74 /* duo_worker_io.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = duo_worker_io.m; sourceTree = "<group>"; };
+		DD92E240BD20490A8DBB156B /* duo_worker_io.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = duo_worker_io.h; sourceTree = "<group>"; };
+		8F603DC23BC5443BB11FE55A /* offsets_24a94425.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = offsets_24a94425.h; sourceTree = "<group>"; };
+		14694EBBCE79483BA2C18502 /* AnimationSpeedTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimationSpeedTool.swift; sourceTree = "<group>"; };
 		36871EC5ABBA44E546FB62FD /* ar */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ar; path = ar.lproj/Localizable.strings; sourceTree = "<group>"; };
 		36D637B71B63D2722BD83800 /* CCBitmapWriter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CCBitmapWriter.h; sourceTree = "<group>"; };
 		375048A1BB183BCDBA0700FC /* partial.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = partial.m; sourceTree = "<group>"; };
@@ -702,6 +713,7 @@
 				EA5B1FB603A09C9E307B41D7 /* SystemAppIcons.m */,
 				794EAC7C2948493AA127FE62 /* terminus_bridge.h */,
 				362EAFB18EFBE00EB2CFF215 /* terminus_bridge.m */,
+				F53B9D020D5C453F9C1B2431 /* terminus_animation_bridge.m */,
 				FB8602183C097BCC0F21B7CA /* terminus */,
 			);
 			path = Access;
@@ -808,6 +820,7 @@
 			children = (
 				195B1B6E1B8FB5D444A18487 /* AboutView.swift */,
 				68245A619C7201EFBA7B6CE4 /* AnimatedImageView.swift */,
+				14694EBBCE79483BA2C18502 /* AnimationSpeedTool.swift */,
 				72D48BC2FD57E35866649474 /* AppIconView.swift */,
 				3C159041E4C8AB69A6D7FF38 /* AppModel.swift */,
 				88A8AFA0F89AC71E434AD254 /* AppSourceView.swift */,
@@ -919,9 +932,22 @@
 				C7E8300D29BF8DDFD88B7E71 /* kaslr */,
 				7126DB2CDD4F778EF33189A0 /* kpf */,
 				558ED907D48754FAD868040D /* krw */,
+				339F7DE6E1BE4192B0FBB0AC /* remote */,
 				FA75DA750233C57F0EAF5A71 /* third_party */,
 			);
 			path = terminus;
+			sourceTree = "<group>";
+		};
+		339F7DE6E1BE4192B0FBB0AC /* remote */ = {
+			isa = PBXGroup;
+			children = (
+				7833A04985994D5192DB7AE5 /* duo_milestone.h */,
+				083B29F1312647E0846C730D /* duo_milestone.m */,
+				DD92E240BD20490A8DBB156B /* duo_worker_io.h */,
+				5BED5B81212E42E2B16ABD74 /* duo_worker_io.m */,
+				8F603DC23BC5443BB11FE55A /* offsets_24a94425.h */,
+			);
+			path = remote;
 			sourceTree = "<group>";
 		};
 		FF8530D7EE7A96BCE9EA164C /* src */ = {
@@ -1234,6 +1260,10 @@
 				C715DFCC40B937A8B2D81C3A /* sandbox_token.m in Sources */,
 				7EFC35EB07D9CFBC16F0B870 /* target_profile.m in Sources */,
 				6C5C31A3A96D8C4D8BF653B5 /* terminus_bridge.m in Sources */,
+				D47AC291E4CD4132BECAEEB0 /* terminus_animation_bridge.m in Sources */,
+				95F465D0D4D1448B83ACA6BF /* duo_milestone.m in Sources */,
+				115AFDFD801649D0B202B048 /* duo_worker_io.m in Sources */,
+				3161F02A78C94190ADC552CE /* AnimationSpeedTool.swift in Sources */,
 				EEBEFA21CFB217FD779557DE /* transport.m in Sources */,
 				0BD6F4F83521ACB1B0AB4D47 /* utils.m in Sources */,
 			);
@@ -1292,6 +1322,7 @@
 		4F283A9E3748E6AC99717B16 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ARCHS = arm64e;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
@@ -1362,6 +1393,7 @@
 		756AA1B49777B8065AEC09BD /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ARCHS = arm64e;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGNING_ALLOWED = NO;
@@ -1404,6 +1436,7 @@
 		BCB07CBF631092D10F4A27F7 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ARCHS = arm64e;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
@@ -1493,6 +1526,7 @@
 		E10A8A47D1D7CD6C29588BF2 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ARCHS = arm64e;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGNING_ALLOWED = NO;

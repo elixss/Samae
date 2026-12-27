@@ -121,6 +121,11 @@ final class AppModel: ObservableObject {
 
     func bootstrap() async {
         guard cards.isEmpty else { return }
+        // On this exact target the one-shot animation tool must be able to
+        // start Terminus before the file-token path consumes ANE resources.
+        // File tools and Test Access still prepare Terminus on demand.
+        let dryRunRequested = ProcessInfo.processInfo.arguments.contains("--sbx-dry")
+        let deferTerminusForAnimation = samae_animation_speed_supported() && !dryRunRequested
         Hotd0g.installLogger()
         SamaeLog.shared.append("[app] Samae \(Brand.version) (\(Brand.build)) · iOS \(UIDevice.current.systemVersion) · \(UIDevice.current.model)")
         SamaeLog.shared.append("[app] signing: " + Hotd0g.signingSummary())
@@ -130,7 +135,11 @@ final class AppModel: ObservableObject {
             SamaeLog.shared.append("[access] Terminus mode (iOS 27.0–27.2.1, build 24A/24B); hotd0g/Splork is reserved for 27.3+")
             needsCarrier = false
             carrierError = nil
-            startTerminus()
+            if deferTerminusForAnimation {
+                SamaeLog.shared.append("[access] Terminus deferred on 17PM so Animation Speed can use the first ANE session")
+            } else {
+                startTerminus()
+            }
         } else {
             // Restore/auto-discover the carrier before the MobileGestalt token:
             // Splork's 27.3+ App Group race gets its parent grant through the
@@ -168,7 +177,9 @@ final class AppModel: ObservableObject {
                     + L(". The helper service refuses that mismatch (4097). Re-sign with a provisioning profile whose App ID matches the bundle ID (or a wildcard). The MobileGestalt token only covers the MobileGestalt cache; Library tools need the matching signature.")
             }
         }
-        await rescan(showSpinner: cards.isEmpty)
+        if !deferTerminusForAnimation {
+            await rescan(showSpinner: cards.isEmpty)
+        }
         await runSelfTestIfNeeded()
         await runSamaeSelfTestIfNeeded()
         if ProcessInfo.processInfo.environment["FACET_RESPRING"] != nil {
