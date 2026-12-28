@@ -274,3 +274,6 @@ This branch adds device-specific tools on top of upstream 3.0.2. They run only o
 | **File Browser, App Data Backups, Diagnostics, Native Ringtones** | See the [feature matrix](docs/17pm-feature-matrix.md) | Terminus file access; not tested per tool |
 
 On the 17 Pro Max, mobile-owned files use hotd0g first, so the SpringBoard tools can use the first ANE session after a restart. Both SpringBoard tools share one attempt per boot.
+
+An unimplemented [Focus-picker candidate](docs/camera-control-focus-picker-research.md)
+is documented separately; it has not been activated on a device.
