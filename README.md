@@ -24,6 +24,13 @@
 
 **Samae is a no-jailbreak customization toolbox for your iPhone.** It brings wallpaper creation, app icons and themes, hidden system preference editors, per-app artwork and sounds, cache cleanup, status bar controls, and backups together in one SwiftUI app.
 
+> **Research fork:** This branch adds the guarded iPhone 17 Pro Max Terminus
+> tools, live animation speed, Camera Control → native flashlight, file
+> browser and app-data tools, diagnostics, and ringtone import. The SpringBoard
+> tweaks are limited to exact admitted builds and reset on reboot. See
+> [Research build notes](#research-build-notes) and the
+> [Camera Control proof](docs/camera-control-flashlight.md).
+
 Version **3.0** rebuilds the wallpaper suite, makes access automatic on more iOS versions, and adds native search and a set of new app tools. Source version **3.0.2** keeps those changes and automatically falls back from Terminus to hotd0g/Splork if Terminus cannot open on iOS 27.0–27.2.1. Samae supports **iOS 26.0 through 27.4 beta 1**, with automatic Terminus file access on iOS 27.0–27.2.1 and an automatic carrier setup on iOS 27.3+.
 
 See [the changelog](CHANGELOG.md) for every source change. In the app, open **Settings → What’s New** for highlights, the full release notes, and earlier releases.
