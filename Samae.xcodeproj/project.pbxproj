@@ -42,6 +42,7 @@
 		23BDE4C40D77255B05AF4D87 /* SpringBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F35C241E0EBA98D52813934D /* SpringBoard.swift */; };
 		2422CCDE00B1B66EE3860991 /* LaunchImagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FACFD7B24F718AFE4D3EA99A /* LaunchImagesView.swift */; };
 		245D9DD7EEBDDE3F93682201 /* PosterStyleGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA633F40EF5DD75857114176 /* PosterStyleGenerator.swift */; };
+		2684224C929B69BA71F770F7 /* PreferenceFileTransaction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9460D25FFF387DBEBABD022F /* PreferenceFileTransaction.swift */; };
 		278CB56BC8DC3B61D426E521 /* StatusPresets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87AD47719292FB4DAFCCEBD5 /* StatusPresets.swift */; };
 		27C5024960B9D0FA461A494E /* krw_api.m in Sources */ = {isa = PBXBuildFile; fileRef = 016472D34B9D229817CCAAE3 /* krw_api.m */; };
 		284E785C017B87200FC5E753 /* duo_milestone.m in Sources */ = {isa = PBXBuildFile; fileRef = F486910B8F30827675550363 /* duo_milestone.m */; };
@@ -391,6 +392,7 @@
 		9007D22C660F0307EA895822 /* SamaeWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SamaeWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		92C8384FA6C2125E21230362 /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/Localizable.strings; sourceTree = "<group>"; };
 		935A7B9B4029D73676AFA723 /* CategoryList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategoryList.swift; sourceTree = "<group>"; };
+		9460D25FFF387DBEBABD022F /* PreferenceFileTransaction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferenceFileTransaction.swift; sourceTree = "<group>"; };
 		953CCE83745406DBF69D913A /* TendiesDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TendiesDetailSheet.swift; sourceTree = "<group>"; };
 		9591BC1B25BA95A242803447 /* duo_milestone.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = duo_milestone.h; sourceTree = "<group>"; };
 		95BBB61E46D2A4C8584B62E6 /* ShortcutOptionsTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutOptionsTool.swift; sourceTree = "<group>"; };
@@ -601,6 +603,7 @@
 				B2D088A56E88A7F72380AB7F /* PlistStore.swift */,
 				8DBB0DCEB1DBB6E9C50617F9 /* PortableSettings.swift */,
 				BC86B84CF142D47855427A03 /* PosterStore.swift */,
+				9460D25FFF387DBEBABD022F /* PreferenceFileTransaction.swift */,
 				1B263DEC8473507451A3BA10 /* ProfileStore.swift */,
 				06BCAEAE2F4A31389213DF1B /* ResolutionStore.swift */,
 				4A67D132393FA69531EFADF3 /* ShortcutOptionsStore.swift */,
@@ -1253,6 +1256,7 @@
 				245D9DD7EEBDDE3F93682201 /* PosterStyleGenerator.swift in Sources */,
 				FC1642DD30C12928B9B0480B /* PosterStyleSectionView.swift in Sources */,
 				3EB9A3691FE2AFF8E85EAB32 /* PosterTool.swift in Sources */,
+				2684224C929B69BA71F770F7 /* PreferenceFileTransaction.swift in Sources */,
 				8396E4C36F15FA3D90BC4991 /* ProfileStore.swift in Sources */,
 				BDA38F324BAE2D732E6F6FC1 /* ProfilesTool.swift in Sources */,
 				C2B8D9D16DA5EC96CD5B6B34 /* ResolutionStore.swift in Sources */,

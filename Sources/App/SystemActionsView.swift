@@ -51,7 +51,9 @@ struct SystemActionsView: View {
                     Button(role: .destructive) {
                         run(L("NanoRegistry restored.")) {
                             try SystemActionsStore.restoreWatchCompatibility()
-                        } after: { watchBackup = false }
+                        } after: {
+                            watchBackup = SystemActionsStore.hasBackup("com.apple.NanoRegistry.plist")
+                        }
                     } label: {
                         Label(L("Restore NanoRegistry"), systemImage: "arrow.uturn.backward")
                     }
@@ -81,12 +83,15 @@ struct SystemActionsView: View {
         busy = true
         Task.detached(priority: .userInitiated) {
             let result: String
-            do { try work(); result = success }
-            catch { result = error.localizedDescription }
+            let completed: Bool
+            do { try work(); result = success; completed = true }
+            catch { result = error.localizedDescription; completed = false }
             await MainActor.run {
                 busy = false
                 message = result
-                after()
+                screenTimeBackup = SystemActionsStore.hasAnyScreenTimeBackup()
+                watchBackup = SystemActionsStore.hasBackup("com.apple.NanoRegistry.plist")
+                if completed { after() }
             }
         }
     }
