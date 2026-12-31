@@ -71,6 +71,8 @@ final class AppModel: ObservableObject {
     @Published var busyTitle = ""
     @Published var diagnostics = ""
     @Published var isRespringing = false
+    /// True while Terminus releases its kernel session before NeoSpring starts.
+    @Published private(set) var isPreparingRespring = false
     /// True when no carrier folder has been chosen yet (blobswap route).
     @Published var needsCarrier = false
     @Published var carrierPath: String?
@@ -80,12 +82,44 @@ final class AppModel: ObservableObject {
     @Published var terminusActive = false
     @Published var terminusStatus = ""
     @Published var isStartingTerminus = false
+    /// True while the opt-in native SpringBoard runtime owns the hooks.
+    @Published private(set) var isSamaeNativeMode = false
+    private var isEstablishingAccess = false
+    private var isPreparingFallback = false
+    /// True once the selected iOS-version route has finished the same full
+    /// setup Test Access performs: connect the helper, grant the paths the
+    /// system tools use, and open the Terminus backend where applicable.
+    @Published private(set) var accessEstablished = false
 
     /// Present the WebKit-based NeoSpring respring (ported from GestaltX).
     func respring() {
-        guard !isRespringing else { return }
+        guard !isRespringing, !isPreparingRespring else { return }
         SamaeLog.shared.append("[springboard] respring requested (NeoSpring)")
-        isRespringing = true
+        // A live session owns SpringBoard's target thread. Stop its loops and
+        // clean up the live overlays before releasing the kernel for respring.
+        SamaeTerminusLiveMode.shared.stop()
+        // A respring can end this process before the background cleanup runs.
+        // Release the Terminus kernel/socket carrier first, as Terminus does
+        // before its own respring; otherwise the kernel can panic in sbflush
+        // and reboot the device instead of merely restarting SpringBoard.
+        guard SamaeTerminusKernelSessionActive() else {
+            isRespringing = true
+            return
+        }
+        isPreparingRespring = true
+        Task { [weak self] in
+            let released = await Task.detached(priority: .userInitiated) { () -> Bool in
+                guard SamaeTerminusKernelSessionActive() else { return false }
+                SamaeTerminusReleaseKernelSession()
+                return true
+            }.value
+            guard let self else { return }
+            if released {
+                SamaeLog.shared.append("[terminus] Kernel session released before respring")
+            }
+            self.isPreparingRespring = false
+            self.isRespringing = true
+        }
     }
 
     var cardsRoot: String? { CardStore.shared.cardsRoot }
@@ -93,33 +127,64 @@ final class AppModel: ObservableObject {
     var hasCarrier: Bool { carrierPath != nil }
     /// The effective route. This flips to false after Terminus fails, so the
     /// Settings screen offers the hotd0g fallback instead of another dead end.
-    var isTerminusMode: Bool { TerminusAccess.shouldUseTerminus }
-    /// Full file access. The mobile-only helper is reported separately so it
-    /// cannot make system paths look available before Terminus runs.
+    var isTerminusMode: Bool {
+        !isSamaeNativeMode && SamaeTerminusAccess.shouldUseTerminus
+    }
+    /// Terminus-only tools are shown only while Terminus access is actually
+    /// active, not merely because the device is on a Terminus-capable build.
+    var isTerminusUser: Bool {
+        isTerminusMode && (terminusActive || SamaeTerminusAccess.isActive)
+    }
+
+    /// Releases Samae's Terminus engine before the native runtime's own kernel engine is
+    /// allowed to start. The two SpringBoard exception channels cannot own the
+    /// main thread at the same time.
+    @MainActor
+    func enterSamaeNativeMode() async {
+        guard !isSamaeNativeMode else {
+            SamaeNativeRuntimePrepare()
+            return
+        }
+        isSamaeNativeMode = true
+        SamaeTerminusAccess.setNativeHookMode(true)
+        SamaeTerminusLiveMode.shared.stop()
+        if SamaeTerminusKernelSessionActive() {
+            await Task.detached(priority: .userInitiated) {
+                SamaeTerminusReleaseKernelSession()
+            }.value
+        }
+        SamaeLog.shared.append("[samae-native] Native mode selected; Samae Terminus released")
+        SamaeNativeRuntimePrepare()
+    }
+
+    /// Called when the native screen closes. Once the runtime has installed hooks,
+    /// its exception channel lives until this process exits; in that case
+    /// Samae's Terminus engine stays disabled for the rest of this run.
+    @MainActor
+    func leaveSamaeNativeModeIfIdle() {
+        guard isSamaeNativeMode, !SamaeNativeRuntimeReady() else { return }
+        SamaeTerminusAccess.setNativeHookMode(false)
+        isSamaeNativeMode = false
+        SamaeLog.shared.append("[samae-native] Native runtime closed before injection; Samae Terminus route restored")
+    }
+    /// Whether file access actually works now — Terminus, a carrier, an
+    /// imported token, or an unsandboxed build all count. A failed Terminus run
+    /// uses the same hotd0g/carrier readiness checks as the other versions.
     var accessReady: Bool {
         if Hotd0g.isUnsandboxed { return true }
-        if TerminusAccess.shouldUseTerminus {
-            if Hotd0g.usesMobileHelperOn17PM {
-                return Hotd0g.hasTokenCoverage(for: "/Applications") &&
-                    Hotd0g.hasTokenCoverage(for: "/private/var")
-            }
-            return terminusActive || TerminusAccess.isActive ||
-                Hotd0g.hasBroadToken
+        guard accessEstablished else { return false }
+        if SamaeTerminusAccess.shouldUseTerminus {
+            return terminusActive || SamaeTerminusAccess.isActive || Hotd0g.hasBroadToken
         }
         return carrierPath != nil || Hotd0g.hasBroadToken || Hotd0g.carrierHasFpid
     }
     var carrierDetail: String {
         if Hotd0g.isUnsandboxed { return L("Full access — no sandbox") }
-        if TerminusAccess.shouldUseTerminus {
-            if Hotd0g.usesMobileHelperOn17PM {
-                if accessReady { return L("Terminus kernel access") }
-                if Hotd0g.mobileHelperReady { return L("Mobile files via hotd0g") }
-            }
-            if terminusActive || TerminusAccess.isActive {
+        if SamaeTerminusAccess.shouldUseTerminus {
+            if terminusActive || SamaeTerminusAccess.isActive {
                 return L("Terminus kernel access")
             }
             if Hotd0g.hasBroadToken { return L("Connected via sandbox token") }
-            if Hotd0g.mobileHelperReady { return L("Mobile files via hotd0g") }
             if isStartingTerminus { return L("Starting Terminus…") }
             if !terminusStatus.isEmpty { return terminusStatus }
             return L("Terminus (iOS 27.0–27.2.1)")
@@ -131,64 +196,111 @@ final class AppModel: ObservableObject {
         return L("Pick any folder under On My iPhone")
     }
 
+    /// Waits briefly until file access is usable, kicking the access route if it
+    /// hasn't started yet. Tools that scan system paths when they appear call
+    /// this first so they don't run before the exploit/token is ready — which is
+    /// what made a first scan come back empty until Test Access was pressed.
+    /// Actually opens full file access — the same establishment Test Access
+    /// performs (a Terminus retry, then the hotd0g carrier + XPC broad token +
+    /// MobileGestalt token). Runs off the main thread. Returns once access is
+    /// usable. Tools that read system paths on appear call this first; it does
+    /// the work rather than polling a flag that the launch warm-up never flips.
+    @discardableResult
+    func ensureAccessReady() async -> Bool {
+        // Let an in-flight launch Terminus attempt finish before starting our own.
+        while isStartingTerminus || isPreparingFallback {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        if accessEstablished { return true }
+        if isEstablishingAccess {
+            while isEstablishingAccess && !accessEstablished {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            return accessEstablished
+        }
+        isEstablishingAccess = true
+        defer { isEstablishingAccess = false }
+        let ok = await Task.detached(priority: .userInitiated) {
+            AppModel.forceEstablishAccess()
+        }.value
+        // Reflect the resulting state on the main actor.
+        terminusActive = SamaeTerminusAccess.isActive
+        if SamaeTerminusAccess.shouldUseTerminus { terminusStatus = SamaeTerminusAccess.statusText }
+        if carrierPath == nil { carrierPath = Hotd0g.restoreCarrier() }
+        if ok { accessEstablished = true }
+        needsCarrier = !accessEstablished && !Hotd0g.isUnsandboxed && !Hotd0g.hasBroadToken
+        if SamaeTerminusAccess.isActive && !SamaeTerminusAccess.requiresManualStart {
+            // Load the ANE/kernel backend in the background so the first
+            // Terminus tweak does not have to wait for it.
+            Task.detached(priority: .utility) {
+                _ = terminus_warm_kernel_backend()
+            }
+        }
+        return accessEstablished
+    }
+
+    /// The access-establishment work, off the main thread. This is the same
+    /// route Test Access uses: retry Terminus when the build supports it,
+    /// otherwise open the hotd0g carrier, connect the helper and grant every
+    /// root the system tools scan (Library, FrontBoard, app containers, shared
+    /// groups, SplashBoard and Caches). MobileGestalt is warmed separately so
+    /// file access is not held up by its App Group race.
+    nonisolated static func forceEstablishAccess() -> Bool {
+        if Hotd0g.isUnsandboxed { return true }
+        // Retry once even after a fallback latch. The launch path is allowed
+        // only one attempt; a transient kernelcache/ANE failure should not make
+        // the user press Test Access to try again.
+        if SamaeTerminusAccess.isSupported,
+           SamaeTerminusAccess.ensureAccess(retry: true, userInitiated: false) { return true }
+        _ = Hotd0g.autoDiscoverCarrier()
+        _ = Hotd0g.connect()
+
+        let paths = [
+            "/private/var/mobile/Library",
+            "/private/var/mobile/Library/FrontBoard",
+            "/private/var/mobile/Library/Caches",
+            "/private/var/mobile/Library/SplashBoard/Snapshots",
+            "/private/var/mobile/Library/CallServices/Greetings/default",
+            "/private/var/mobile/Containers/Data/Application",
+            ContainerLookup.appGroupRoot,
+            ContainerLookup.bundleRoot,
+        ]
+        var granted = 0
+        for path in Set(paths) {
+            do {
+                try Hotd0g.grant(path)
+                granted += 1
+            } catch {
+                SamaeLog.shared.append("[access] prepare grant failed for \(path): \(error.localizedDescription)")
+            }
+        }
+        return granted > 0 || SamaeTerminusAccess.isActive || Hotd0g.isUnsandboxed
+    }
+
     func bootstrap() async {
         guard cards.isEmpty else { return }
-        // On this exact target the one-shot animation tool must be able to
-        // start Terminus before the file-token path consumes ANE resources.
-        // Mobile-user file tools may use hotd0g without ANE; Test Access and
-        // other system paths still prepare Terminus on demand.
-        let dryRunRequested = ProcessInfo.processInfo.arguments.contains("--sbx-dry")
-        let deferTerminusForAnimation = samae_animation_speed_supported() && !dryRunRequested
         Hotd0g.installLogger()
-        SamaeLog.shared.append("[app] Samae \(Brand.version) (\(Brand.build)) · iOS \(UIDevice.current.systemVersion) · \(UIDevice.current.model)")
+        SamaeLog.shared.append("[app] Samae \(Brand.version) (\(Brand.build)) · iOS \(UIDevice.current.systemVersion) · \(DeviceIdentity.displayName)")
         SamaeLog.shared.append("[app] signing: " + Hotd0g.signingSummary())
-        // Freeze the "no sandbox" probe before Terminus grants broad tokens.
-        let unsandboxed = Hotd0g.isUnsandboxed
-        if TerminusAccess.shouldUseTerminus {
-            if Hotd0g.usesMobileHelperOn17PM {
-                SamaeLog.shared.append("[access] 17PM/24B156: hotd0g for mobile-user files; Terminus for system paths and Animation Speed")
-            } else {
-                SamaeLog.shared.append("[access] Terminus preferred (iOS 27.0–27.2.1, build 24A/24B); automatic hotd0g/Splork fallback is enabled")
-            }
+        if SamaeTerminusAccess.shouldUseTerminus {
+            SamaeLog.shared.append("[access] Terminus preferred (iOS 27.0–27.2.1, build 24A/24B); automatic hotd0g/Splork fallback is enabled")
             needsCarrier = false
             carrierError = nil
-            if deferTerminusForAnimation {
-                SamaeLog.shared.append("[access] Terminus deferred on 17PM so Animation Speed can use the first ANE session; mobile-user files use hotd0g")
-            } else {
-                startTerminus()
-            }
-            if Hotd0g.usesMobileHelperOn17PM && Hotd0g.bundleMismatch() {
-                let appID = Hotd0g.signingAppIdentifier
-                let bundleID = Bundle.main.bundleIdentifier ?? "?"
-                SamaeLog.shared.append("[app] signature application-identifier \(appID) does not match bundle \(bundleID); the mobile file helper will refuse XPC (4097)")
-                alertMessage = L("This build's signature uses application-identifier ") + appID
-                    + L(", but the bundle ID is ") + bundleID
-                    + L(". The mobile file helper refuses that mismatch (4097). Re-sign with a matching App ID or wildcard profile.")
-            }
+            startTerminus()
         } else {
             await prepareHotd0gAccess()
             reportSigningMismatchIfNeeded()
         }
-        if !deferTerminusForAnimation || Hotd0g.usesMobileHelperOn17PM {
-            await rescan(showSpinner: cards.isEmpty)
+        // Establish the full route immediately, in the background. A carrier
+        // or Terminus token alone is not enough: the hotd0g path also needs
+        // its XPC connection and the per-path grants that System Caches, App
+        // Launch Images, App Sounds and Call Tones use.
+        Task { [weak self] in
+            _ = await self?.ensureAccessReady()
         }
+        await rescan(showSpinner: cards.isEmpty)
         await runSelfTestIfNeeded()
         await runSamaeSelfTestIfNeeded()
-        if ProcessInfo.processInfo.arguments.contains("--camera-flashlight"),
-           samae_camera_flashlight_supported(),
-           !samae_animation_speed_requires_reboot() {
-            // Development launch: same path as the Camera Control tool.
-            // The run refuses to start until the scene is active.
-            for _ in 0..<60 where UIApplication.shared.applicationState != .active {
-                try? await Task.sleep(nanoseconds: 500_000_000)
-            }
-            let failure: String? = await Task.detached(priority: .userInitiated) {
-                var error: NSString?
-                return samae_camera_flashlight_apply(1.0, &error)
-                    ? nil : ((error as String?) ?? "unknown error")
-            }.value
-            SamaeLog.shared.append("[camera-flashlight] " + (failure ?? "observer registered"))
-        }
         if ProcessInfo.processInfo.environment["FACET_RESPRING"] != nil {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             respring()
@@ -214,16 +326,25 @@ final class AppModel: ObservableObject {
             SamaeLog.shared.append("[access] no carrier folder yet; choose one under On My iPhone")
         }
         // MobileGestalt token: latest Splork (legacy Caches symlink on <= 27.2,
-        // LiveContainer-protected App Group race on 27.3+). Tokens die with
-        // the process, so this runs on every launch and after a Terminus fallback.
-        let mcmToken = await Task.detached(priority: .userInitiated) {
-            MCMExploit.acquireAutoToken()
-        }.value
-        SamaeLog.shared.append("[access] MobileGestalt: \(MCMExploit.statusDetail)")
-        if mcmToken {
-            SamaeLog.shared.append("[access] MobileGestalt token active for \(MCMExploit.defaultTarget)")
-        }
+        // LiveContainer-protected App Group race on 27.3+). Tokens die with the
+        // process, so this runs on every launch and after a Terminus fallback.
+        // The 27.3+ race can take seconds and is not needed for launch or plain
+        // file access, so warm it after the UI is up instead of blocking startup.
+        SamaeLog.shared.append("[access] Splork token warm-up queued in the background")
+        prewarmSplorkToken()
         needsCarrier = carrierPath == nil && !Hotd0g.isUnsandboxed && !Hotd0g.hasBroadToken
+    }
+
+    /// Starts the Splork/MobileGestalt token race after launch. MobileGestalt
+    /// reads still acquire on demand; this only makes the token ready sooner.
+    private func prewarmSplorkToken() {
+        Task.detached(priority: .utility) {
+            let acquired = MCMExploit.acquireAutoToken()
+            SamaeLog.shared.append("[access] MobileGestalt: \(MCMExploit.statusDetail)")
+            if acquired {
+                SamaeLog.shared.append("[access] MobileGestalt token active for \(MCMExploit.defaultTarget)")
+            }
+        }
     }
 
     private func reportSigningMismatchIfNeeded() {
@@ -240,21 +361,24 @@ final class AppModel: ObservableObject {
     /// exact kernelcache and take seconds, so it never blocks the UI. If it
     /// fails on iOS 27.0–27.2.1, the same process immediately switches to the
     /// automatic hotd0g carrier + Splork fallback. Explicit retries use
-    /// `retry: true`; the launch path tries once per process.
-    func startTerminus(retry: Bool = false) {
-        guard TerminusAccess.isSupported else { return }
+    /// `retry: true`; the launch path tries once per process. `userInitiated`
+    /// is required for a fresh A18/M4 chain, matching Terminus's safety gate.
+    func startTerminus(retry: Bool = false, userInitiated: Bool = false) {
+        guard SamaeTerminusAccess.isSupported else { return }
         if isStartingTerminus { return }
-        if TerminusAccess.isActive && !retry {
+        if retry { SamaeTerminusAccess.resetUnfinishedAttempts() }
+        if SamaeTerminusAccess.isActive && !retry {
             terminusActive = true
-            terminusStatus = TerminusAccess.statusText
+            terminusStatus = SamaeTerminusAccess.statusText
             return
         }
         isStartingTerminus = true
         terminusStatus = L("Starting Terminus…")
         Task { [weak self] in
             let outcome = await Task.detached(priority: .userInitiated) {
-                let ok = TerminusAccess.ensureAccess(retry: retry)
-                return (ok, TerminusAccess.statusText)
+                let ok = SamaeTerminusAccess.ensureAccess(retry: retry,
+                                                     userInitiated: userInitiated)
+                return (ok, SamaeTerminusAccess.statusText)
             }.value
             guard let self else { return }
             self.isStartingTerminus = false
@@ -263,9 +387,13 @@ final class AppModel: ObservableObject {
             SamaeLog.shared.append("[access] Terminus: \(outcome.1)")
             if outcome.0 {
                 self.needsCarrier = false
-            } else if TerminusAccess.isFallbackActive {
+                self.accessEstablished = true
+            } else if SamaeTerminusAccess.isFallbackActive {
+                self.accessEstablished = false
+                self.isPreparingFallback = true
                 await self.prepareHotd0gAccess()
                 self.reportSigningMismatchIfNeeded()
+                self.isPreparingFallback = false
             }
         }
     }
@@ -277,8 +405,12 @@ final class AppModel: ObservableObject {
             carrierPath = try Hotd0g.saveCarrier(url)
             needsCarrier = false
             carrierError = nil
+            accessEstablished = false
             SamaeLog.shared.append("[access] carrier folder: \(carrierPath ?? "?")")
             SamaeLog.shared.append("[access] carrier status: \(Hotd0g.carrierStatus())")
+            Task { [weak self] in
+                _ = await self?.ensureAccessReady()
+            }
         } catch {
             needsCarrier = true
             carrierError = L("The carrier folder could not be saved: ") + error.localizedDescription
@@ -293,20 +425,22 @@ final class AppModel: ObservableObject {
         isTestingAccess = true
         Task.detached(priority: .userInitiated) {
             func badge(_ ok: Bool) -> String { ok ? "\u{2705}" : "\u{274C}" }
-            let terminusBuild = TerminusAccess.isSupported
+            let terminusBuild = SamaeTerminusAccess.isSupported
             var terminusOK = false
             var terminusStatus = ""
             if terminusBuild {
-                terminusOK = TerminusAccess.ensureAccess(retry: true)
-                terminusStatus = TerminusAccess.statusText
+                SamaeTerminusAccess.resetUnfinishedAttempts()
+                terminusOK = SamaeTerminusAccess.ensureAccess(retry: true,
+                                                         userInitiated: true)
+                terminusStatus = SamaeTerminusAccess.statusText
             }
             // If that failed on 27.0–27.2.1, prepare the same automatic
             // hotd0g/Splork fallback used by the launch path before probing it.
-            if TerminusAccess.isFallbackActive {
+            if SamaeTerminusAccess.isFallbackActive {
                 _ = Hotd0g.autoDiscoverCarrier()
                 _ = MCMExploit.acquireAutoToken()
             }
-            let terminusMode = TerminusAccess.shouldUseTerminus
+            let terminusMode = SamaeTerminusAccess.shouldUseTerminus
             var sections: [String] = []
             var checks: [AccessCheckReport.Check] = []
             func check(_ title: String, _ status: AccessCheckReport.Status, _ detail: String = "") {
@@ -325,7 +459,7 @@ final class AppModel: ObservableObject {
                 sections.append("\u{1F9E0} " + L("Terminus (iOS 27.0–27.2.1)"))
                 sections.append("   " + badge(terminusOK) + " " + L("Kernel read/write and sandbox tokens"))
                 if !terminusStatus.isEmpty { sections.append("   " + terminusStatus) }
-                let roots = TerminusAccess.consumedRoots
+                let roots = SamaeTerminusAccess.consumedRoots
                 if !roots.isEmpty {
                     sections.append("   " + L("Covered roots: ") + roots.joined(separator: ", "))
                 }
@@ -461,6 +595,9 @@ final class AppModel: ObservableObject {
                 self.terminusStatus = terminusStatus
                 self.carrierPath = carrierAtEnd
                 self.needsCarrier = needsCarrier
+                self.accessEstablished = terminusMode
+                    ? (terminusOK && readablePaths > 0)
+                    : (readablePaths > 0 || Hotd0g.isUnsandboxed)
                 self.accessTestResult = AccessCheckReport(checks: checks, summary: [routeSummary, accessSummary].joined(separator: "\n"), signing: signing)
                 self.isTestingAccess = false
             }
@@ -487,7 +624,7 @@ final class AppModel: ObservableObject {
             cfg.battery = 42
             let result: String = await Task.detached(priority: .userInitiated) {
                 do {
-                    try StatusBarStore.shared.apply(cfg) { NSLog("[Samae] %@", $0) }
+                    _ = try StatusBarStore.shared.apply(cfg) { NSLog("[Samae] %@", $0) }
                     return "ok"
                 } catch {
                     return "failed: \(error.localizedDescription)"
@@ -524,7 +661,7 @@ final class AppModel: ObservableObject {
         if mode == "statusrestore" {
             let result: String = await Task.detached(priority: .userInitiated) {
                 do {
-                    try StatusBarStore.shared.restore { NSLog("[Samae] %@", $0) }
+                    _ = try StatusBarStore.shared.restore { NSLog("[Samae] %@", $0) }
                     let cfg = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                         .appendingPathComponent("Samae/statusBar-config.json")
                     try? FileManager.default.removeItem(at: cfg)

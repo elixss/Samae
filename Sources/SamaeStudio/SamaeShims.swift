@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 //  SamaeShims.swift
-//  Bridges Samae's vendored engine onto Samae's infrastructure. Samae asked
-//  for file access through SparkBridge; Samae grants through Hotd0g
-//  (splork), so this maps the small used surface onto Hotd0g and drops the
-//  app-group machinery Samae does not need.
+//  Bridges Samae's vendored engine onto Samae's infrastructure. SparkBridge
+//  uses SamaeAccess, which serves PosterBoard through active Terminus tokens
+//  first and only falls back to the shared hotd0g route when Terminus cannot
+//  run. The app-group machinery Samae does not need is dropped here.
 //
 
 import Foundation
@@ -15,8 +15,8 @@ final class SparkBridge: @unchecked Sendable {
 
     @discardableResult
     func grantAccess(path: String, requireWrite: Bool = true) -> (Bool, Int64, String) {
-        // Route through Samae's single Spark access path (auto carrier +
-        // Hotd0g + siriactionsd) — Samae shares Samae's escape, no second one.
+        // Route through Samae's single access path: active Terminus tokens
+        // first, then the shared hotd0g fallback when Terminus is unavailable.
         return SamaeAccess.grant(path) ? (true, 0, "") : (false, 0, "Spark grant failed: \(path)")
     }
     func releaseAccess(path: String) {}

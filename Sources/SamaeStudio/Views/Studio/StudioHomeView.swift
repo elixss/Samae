@@ -3,10 +3,11 @@
 import SwiftUI
 
 struct StudioHomeView: View {
+    @Environment(\.samaeInterfaceSize) private var interfaceSize
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var presetColumns: [GridItem] {
-        [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 280 : 152), spacing: 12)]
+        interfaceSize.tileColumns(minimum: 152, textSize: dynamicTypeSize)
     }
 
     var body: some View {
@@ -73,7 +74,6 @@ struct StudioHomeView: View {
 }
 
 private struct StudioPresetTile: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let demo: BuiltInDemoPack
     @State private var lock: UIImage?
     @State private var unlock: UIImage?
@@ -86,15 +86,10 @@ private struct StudioPresetTile: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 13))
             VStack(alignment: .leading, spacing: 4) {
-                Group {
-                    if dynamicTypeSize.isAccessibilitySize {
-                        Text(demo.title)
-                    } else {
-                        Text(demo.title).lineLimit(2, reservesSpace: true)
-                    }
-                }
-                .font(.subheadline.bold())
-                .foregroundStyle(.primary)
+                Text(demo.title)
+                    .font(.subheadline.bold())
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(demo.recommendedPreset.title)
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -116,22 +111,21 @@ private struct StudioPresetTile: View {
     }
 
     private func thumbnail(_ image: UIImage?, label: String) -> some View {
-        Rectangle()
-            .fill(.secondary.opacity(0.12))
-            .aspectRatio(0.64, contentMode: .fit)
-            .overlay {
-                if let image { Image(uiImage: image).resizable().scaledToFill() }
-            }
-            .clipped()
-            .overlay(alignment: .bottom) {
-                Text(label)
-                    .font(.caption2.bold())
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 3)
-                    .background(.black.opacity(0.65), in: Capsule())
-                    .padding(4)
-            }
-            .accessibilityHidden(true)
+        VStack(spacing: 4) {
+            Rectangle()
+                .fill(.secondary.opacity(0.12))
+                .aspectRatio(0.64, contentMode: .fit)
+                .overlay {
+                    if let image { Image(uiImage: image).resizable().scaledToFill() }
+                }
+                .clipped()
+            Text(label)
+                .font(.caption2.bold())
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
     }
 }

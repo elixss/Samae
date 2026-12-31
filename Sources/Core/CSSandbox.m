@@ -4,7 +4,7 @@
 #import "Samae-Swift.h"
 
 int64_t CSGrantAccess(NSString *path, NSString **method) {
-    if (method) *method = @"hotd0g";
+    if (method) *method = [SamaeAccess accessRouteDescription];
     return [SamaeAccess grant:path] ? 0 : -1;
 }
 void CSReleaseGrant(int64_t handle) { (void)handle; }

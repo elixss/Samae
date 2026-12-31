@@ -12,6 +12,8 @@ final class OTAModel: ObservableObject {
     @Published var useGestalt = false
     @Published var prefsBlocked = false
     @Published var gestaltBlocked = false
+    @Published var wantTVProfile = false
+    @Published var tvProfileBlocked = false
     @Published var busy = false
     @Published var alert: String?
 
@@ -22,37 +24,45 @@ final class OTAModel: ObservableObject {
         gestaltBlocked = g
         wantBlock = p
         useGestalt = g || (MGCompat.isSupported && p)
+        let tv = await Task.detached { OTAStore.isTVProfileBlocked }.value
+        tvProfileBlocked = tv
+        wantTVProfile = tv
     }
 
     func apply() async {
         guard !busy else { return }
         busy = true
         let block = wantBlock, mg = useGestalt
-        let result: Result<(Bool, Bool), Error> = await Task.detached(priority: .userInitiated) {
+        let tv = wantTVProfile, tvWas = tvProfileBlocked
+        let result: Result<(Bool, Bool, Bool?), Error> = await Task.detached(priority: .userInitiated) {
             do {
-                if block {
-                    return .success(try OTAStore.block(useGestalt: mg) { line in
-                        SamaeLog.shared.append("[ota] " + line)
-                    })
-                } else {
-                    return .success(try OTAStore.unblock(useGestalt: mg) { line in
-                        SamaeLog.shared.append("[ota] " + line)
-                    })
-                }
+                let log: (String) -> Void = { SamaeLog.shared.append("[ota] " + $0) }
+                let pg = block ? try OTAStore.block(useGestalt: mg, log: log)
+                               : try OTAStore.unblock(useGestalt: mg, log: log)
+                var tvOK: Bool? = nil
+                if tv != tvWas { tvOK = try OTAStore.applyTVProfile(tv, log: log) }
+                return .success((pg.0, pg.1, tvOK))
             } catch {
                 return .failure(error)
             }
         }.value
         busy = false
         switch result {
-        case .success(let (p, g)):
+        case .success(let (p, g, tvOK)):
+            var lines: [String] = []
             if block {
-                alert = p ? (g ? L("OTA updates are now blocked. Preference plists and MobileGestalt flags are set. Respring to apply.")
-                              : L("OTA preference plists are set. Respring to apply."))
-                          : L("The change didn't stick. Nothing was saved.")
+                lines.append(p ? (g ? L("OTA updates are now blocked. Preference plists and MobileGestalt flags are set.")
+                                    : L("OTA preference plists are set."))
+                                : L("The preference change didn't stick."))
             } else {
-                alert = L("OTA block cleared. Respring to apply.")
+                lines.append(L("OTA block cleared."))
             }
+            if let tvOK {
+                lines.append(tv ? (tvOK ? L("Apple TV profile applied.") : L("The Apple TV profile didn't stick."))
+                                 : L("Apple TV profile removed."))
+            }
+            lines.append(L("Respring to apply."))
+            alert = lines.joined(separator: " ")
         case .failure(let e):
             alert = L("Couldn't apply: ") + "\(e.localizedDescription)"
         }
@@ -107,6 +117,17 @@ struct OTATool: View {
             .themedCard()
 
             Section {
+                Toggle(L("Block with Apple TV profile"), isOn: $model.wantTVProfile)
+                    .disabled(model.busy)
+            } header: {
+                Text(L("Apple TV profile"))
+            } footer: {
+                Text(L("Points MobileAsset at a tvOS seed catalogue (with the matching seed and audience keys) so iOS finds no applicable update — the Apple TV beta-profile trick. Writes com.apple.MobileAsset, com.apple.seeding, com.apple.appleseed.FeedbackAssistant and .GlobalPreferences. OTA only."))
+                    .font(.footnote)
+            }
+            .themedCard()
+
+            Section {
                 HStack {
                     Text(L("Preference plists"))
                     Spacer()
@@ -118,6 +139,12 @@ struct OTATool: View {
                     Spacer()
                     Image(systemName: model.gestaltBlocked ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(model.gestaltBlocked ? .green : .secondary)
+                }
+                HStack {
+                    Text(L("Apple TV profile"))
+                    Spacer()
+                    Image(systemName: model.tvProfileBlocked ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(model.tvProfileBlocked ? .green : .secondary)
                 }
             } header: {
                 Text(L("Current status"))

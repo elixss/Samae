@@ -83,10 +83,10 @@ struct SBSliderSpec {
 
 enum SBCatalog {
     static let groups: [String] = [
-        "Dynamic Island", "Lock Screen", "Power", "Date & Time", "Status Bar",
+        "Dynamic Island", "Lock Screen", "Power", "Date & Time",
         "Control Center", "AirDrop", "Writing Direction", "Liquid Glass", "Animations", "Experimental", "Gestures", "Diagnostics", "Camera", "Demo Mode",
-        "Display", "Safari", "Clipboard", "Accessibility", "Wi-Fi", "Spotlight", "Alerts", "Hardware Buttons", "Notifications", "Home Screen", "Developer", "Hidden Apps", "Settings", "Phone",
-    ] + SBProfileCatalog.groups + SUCatalog.groups
+        "Display", "Safari", "Clipboard", "Accessibility", "Wi-Fi", "Spotlight", "Alerts", "Hardware Buttons", "Notifications", "Home Screen", "Developer", "Hidden Apps", "Settings", "Phone", "Photos", "Call History", "Glass Debug", "Control Center Debug",
+    ] + [ControlCenterPreferences.visibilityGroup] + SBProfileCatalog.groups + SUCatalog.groups
 
     static let tweaks: [SBTweak] = [
         // Settings (com.apple.Preferences) — keys the Settings app reads from its
@@ -217,17 +217,15 @@ enum SBCatalog {
         SBTweak(key: "SBHideLowPowerAlerts", domain: .globalPreferences, group: "Power",
                 titleKey: "Hide low power alerts",
                 detailKey: "Hides the low-battery prompts. It does not turn on Low Power Mode."),
+        SBTweak(key: "SBScreenLongevityDimInterval", domain: .globalPreferences, group: "Power",
+                titleKey: "Screen longevity dim interval",
+                detailKey: "Seconds of inactivity before the screen dims to protect the display (SBScreenLongevityDimInterval). A lower value dims sooner.",
+                textField: true, placeholderKey: "Seconds", numericField: true),
         // Date & Time
         SBTweak(key: "AppleICUTimeFormatStrings", domain: .globalPreferences, group: "Date & Time",
                 titleKey: "Show seconds in system time (HH:mm:ss)",
                 detailKey: "Sets AppleICUTimeFormatStrings so system time displays seconds. Refresh SpringBoard after applying.",
                 onValue: ["1": "HH:mm:ss", "2": "HH:mm:ss"]),
-        SBTweak(key: "SBShowRSSI", domain: .globalPreferences, group: "Status Bar",
-                titleKey: "Show signal RSSI",
-                detailKey: "Replaces the signal bars with the numeric RSSI (dBm) value in the status bar."),
-        SBTweak(key: "UIStatusBarShowBuildVersion", domain: .globalPreferences, group: "Status Bar",
-                titleKey: "Show build number in the status bar",
-                detailKey: "Replaces the status-bar clock area with the system build number."),
         SBTweak(key: "SBDisableClockIconSecondsHand", domain: .globalPreferences, group: "Animations",
                 titleKey: "Freeze the Clock icon second hand",
                 detailKey: "Stops the live second hand on the Home Screen Clock app icon."),
@@ -457,6 +455,9 @@ enum SBCatalog {
         SBTweak(key: "SupportsAquaDuck", domain: .globalPreferences, group: "Liquid Glass",
                 titleKey: "Liquid Glass visual providers (AquaDuck)",
                 detailKey: "UIKit's internal gate for the iOS 26 Liquid Glass (\u{201C}AquaDuck\u{201D}) visual providers. Turn off to force the non-glass fallback. Refresh SpringBoard after applying."),
+        SBTweak(key: "UIKitSupportsAquaDuck", prefKey: "SupportsAquaDuck", domain: .uiKit, group: "Liquid Glass",
+                titleKey: "Liquid Glass visual providers for UIKit apps",
+                detailKey: "Enables the iOS 26 Liquid Glass providers in the shared UIKit preferences."),
         // Demo Mode — Apple Store demo / display-unit flags. Dangerous: can
         // lock the Home Screen, block Control Center, delete web clips.
         SBTweak(key: "SBStoreDemoAppLock", domain: .globalPreferences, group: "Demo Mode",
@@ -512,15 +513,9 @@ enum SBCatalog {
         SBTweak(key: "SBRequireFreshTouch", domain: .globalPreferences, group: "Experimental",
                 titleKey: "Require fresh touch",
                 detailKey: "Requires a new, fresh touch before certain gestures are recognized."),
-        SBTweak(key: "SBShouldSupportVerticalBars", domain: .globalPreferences, group: "Experimental",
-                titleKey: "Support vertical bars",
-                detailKey: "Enables the vertical status-bar layout where supported."),
         SBTweak(key: "SBShowHingeAngleHUD", domain: .globalPreferences, group: "Developer",
                 titleKey: "Show hinge angle HUD",
                 detailKey: "Shows a developer overlay with the device hinge angle (foldable hardware)."),
-        SBTweak(key: "SBStatusBarSingleTapOpensControlCenter", domain: .globalPreferences, group: "Status Bar",
-                titleKey: "Single-tap status bar opens Control Center",
-                detailKey: "Opens Control Center with a single tap on the status bar instead of a swipe."),
         SBTweak(key: "CornerPocket", domain: .globalPreferences, group: "Experimental",
                 titleKey: "Corner Pocket",
                 detailKey: "Writes the undocumented CornerPocket flag to SpringBoard as a dictionary ({ Enabled = true }). Experimental — test whether it has any effect on your build. Refresh SpringBoard after applying.",
@@ -548,12 +543,6 @@ enum SBCatalog {
         SBTweak(key: "AccessoryDeveloperEnabled", domain: .globalPreferences, group: "Developer",
                 titleKey: "Accessory developer mode",
                 detailKey: "Enables the accessory developer options."),
-        SBTweak(key: "SBShowStatusBarOverridesForRecording", domain: .globalPreferences, group: "Status Bar",
-                titleKey: "Show recording status bar override",
-                detailKey: "Shows the status bar override indicator while the screen is being recorded."),
-        SBTweak(key: "SBSuppressScreenSharingStatusBarOverridePreferenceKey", domain: .globalPreferences, group: "Status Bar",
-                titleKey: "Hide screen-sharing status bar override",
-                detailKey: "Suppresses the status bar override that appears on this device during screen sharing."),
         SBTweak(key: "SBLandscapeOverrideEnabled", domain: .globalPreferences, group: "Display",
                 titleKey: "Force landscape override",
                 detailKey: "Forces SpringBoard to allow landscape orientation on devices that normally stay portrait."),
@@ -628,7 +617,6 @@ enum SBCatalog {
                 internalOnly: true),
         // --- SpringBoardFoundation bound defaults (BSAbstractDefaultDomain
         // _bindProperty:withDefaultKey:) persisting to com.apple.springboard. ---
-        // Status Bar
         // Home Screen
         SBTweak(key: "SBUseFlatIconsEverywhere", domain: .globalPreferences, group: "Home Screen",
                 titleKey: "Use flat icons everywhere",
@@ -693,7 +681,296 @@ enum SBCatalog {
         SBTweak(key: "SBPlaySoundOnDeviceWake", domain: .globalPreferences, group: "Experimental",
                 titleKey: "Play sound on wake",
                 detailKey: "Plays a sound each time the device wakes."),
-    ] + SBProfileCatalog.tweaks + SUCatalog.tweaks
+        // --- Additional iOS 27 SpringBoard keys (sb27-keys) ---
+        SBTweak(key: "SBHomeLargeIcons", domain: .globalPreferences, group: "Home Screen",
+                titleKey: "Large app icons",
+                detailKey: "Uses the larger default icon size on the Home Screen."),
+        SBTweak(key: "SBDisableLiveIcons", domain: .globalPreferences, group: "Home Screen",
+                titleKey: "Disable live icons",
+                detailKey: "Stops live icon updates (such as Clock and Calendar) on the Home Screen."),
+        SBTweak(key: "SBEnableHomeScreenWallpaperDimming", domain: .globalPreferences, group: "Home Screen",
+                titleKey: "Dim Home Screen wallpaper",
+                detailKey: "Darkens the wallpaper behind the Home Screen icons."),
+        SBTweak(key: "SBHomeSidebarIsPinned", domain: .globalPreferences, group: "Home Screen",
+                titleKey: "Pin Home Screen sidebar (iPad)",
+                detailKey: "Keeps the iPad Home Screen sidebar pinned open."),
+        SBTweak(key: "SBAppLibraryInDockEnabled", domain: .globalPreferences, group: "Home Screen",
+                titleKey: "App Library in dock (iPad)",
+                detailKey: "Shows the App Library button in the iPad dock."),
+        SBTweak(key: "SBDisableIdleSleep", domain: .globalPreferences, group: "Power",
+                titleKey: "Never sleep",
+                detailKey: "Stops the screen from auto-locking or sleeping on idle. Can increase battery drain and burn-in risk."),
+        SBTweak(key: "SBAllowScreenLongevityAutoDim", domain: .globalPreferences, group: "Power",
+                titleKey: "Screen longevity auto-dim",
+                detailKey: "Allows the display to auto-dim for screen longevity after the dim interval."),
+        SBTweak(key: "SBLowBatteryLevel", domain: .globalPreferences, group: "Power",
+                titleKey: "Low battery warning level",
+                detailKey: "Battery percentage at which the low-battery alert appears.",
+                slider: SBSliderSpec(minValue: 0, maxValue: 100, defaultValue: 20, step: 1, unitKey: "%", secondsMultiplier: 1)),
+        SBTweak(key: "SBMainDisplayDarkeningPercentage", domain: .globalPreferences, group: "Display",
+                titleKey: "Extra screen dimming",
+                detailKey: "Darkens the whole display below the normal minimum brightness. Experimental.",
+                slider: SBSliderSpec(minValue: 0, maxValue: 0.9, defaultValue: 0, step: 0.05, unitKey: "", secondsMultiplier: 1, isFloat: true)),
+        // --- iOS 27.3 DesignLibrary glass tuning (com.apple.SwiftUI, read via global domain) ---
+        SBTweak(key: "SolariumUseDisplayAngle", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Use display angle for glass",
+                detailKey: "Adjusts Liquid Glass reflections using the display angle."),
+        SBTweak(key: "SolariumDisableOuterRefraction", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Disable outer refraction",
+                detailKey: "Removes the outer edge refraction on Liquid Glass surfaces."),
+        SBTweak(key: "SolariumTintMask", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Glass tint mask",
+                detailKey: "Applies the Liquid Glass tint mask."),
+        SBTweak(key: "SolariumForceEnhancedSpeculars", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Force enhanced speculars",
+                detailKey: "Forces the enhanced specular highlights on Liquid Glass."),
+        SBTweak(key: "SolariumForceIntelligence", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Force glass intelligence",
+                detailKey: "Forces the adaptive (intelligent) Liquid Glass behavior."),
+        SBTweak(key: "SolariumIncreasedDiffusion", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Increased glass diffusion",
+                detailKey: "Increases the diffusion and blur of Liquid Glass."),
+        SBTweak(key: "SolariumHierarchicalStyle", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Hierarchical glass style",
+                detailKey: "Uses the hierarchical Liquid Glass style."),
+        SBTweak(key: "SolariumHighlightWhite", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Glass white highlight",
+                detailKey: "Strength of the white highlight on Liquid Glass.",
+                slider: SBSliderSpec(minValue: 0, maxValue: 1, defaultValue: 0, step: 0.05, unitKey: "", secondsMultiplier: 1, isFloat: true)),
+        SBTweak(key: "SolariumBackgroundFilter", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Glass background filter",
+                detailKey: "Background filter mode for Liquid Glass. Experimental.",
+                slider: SBSliderSpec(minValue: 0, maxValue: 4, defaultValue: 0, step: 1, unitKey: "", secondsMultiplier: 1)),
+        SBTweak(key: "CalistogaLargeRefraction", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Large glass refraction",
+                detailKey: "Uses the larger refraction for iOS 27.3 glass."),
+        SBTweak(key: "CalistogaRegularClearer", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Clearer regular glass",
+                detailKey: "Makes the regular Liquid Glass material clearer."),
+        SBTweak(key: "CalistogaAllowLumaTracking", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Glass luma tracking",
+                detailKey: "Lets Liquid Glass track background luminance."),
+        SBTweak(key: "CalistogaPerceptualBackdropScale", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Perceptual backdrop scale",
+                detailKey: "Scales the glass backdrop perceptually."),
+        SBTweak(key: "CalistogaBackdropMarginIncludesBlur", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Backdrop margin includes blur",
+                detailKey: "Includes the blur in the glass backdrop margin."),
+        SBTweak(key: "CalistogaLowMemoryDevice", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Low-memory glass path",
+                detailKey: "Forces the lighter low-memory Liquid Glass rendering path."),
+        SBTweak(key: "CalistogaSidebarAccentOpacity", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Sidebar accent opacity",
+                detailKey: "Accent opacity of the glass sidebar.",
+                slider: SBSliderSpec(minValue: 0, maxValue: 1, defaultValue: 0, step: 0.05, unitKey: "", secondsMultiplier: 1, isFloat: true)),
+        SBTweak(key: "CalistogaCameraGlass", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Camera glass style",
+                detailKey: "Liquid Glass style used in the Camera. Experimental.",
+                slider: SBSliderSpec(minValue: 0, maxValue: 4, defaultValue: 0, step: 1, unitKey: "", secondsMultiplier: 1)),
+        SBTweak(key: "CalistogaKeyboardGlass", domain: .globalPreferences, group: "Liquid Glass",
+                titleKey: "Keyboard glass style",
+                detailKey: "Liquid Glass style used by the keyboard. Experimental.",
+                slider: SBSliderSpec(minValue: 0, maxValue: 4, defaultValue: 0, step: 1, unitKey: "", secondsMultiplier: 1)),
+        // --- iOS 27.3 Control Center icon layout (ChronoUIServices) ---
+        SBTweak(key: "ControlIconViewBaselineAlignment", domain: .globalPreferences, group: "Control Center",
+                titleKey: "Icon baseline alignment",
+                detailKey: "Aligns Control Center icon glyphs to the baseline."),
+        SBTweak(key: "ControlIconViewTextlineAlignment", domain: .globalPreferences, group: "Control Center",
+                titleKey: "Icon text-line alignment",
+                detailKey: "Aligns Control Center icon glyphs to the text line."),
+        SBTweak(key: "ControlIconViewVerticalOffset", domain: .globalPreferences, group: "Control Center",
+                titleKey: "Icon vertical offset",
+                detailKey: "Moves the Control Center icon glyphs up or down.",
+                slider: SBSliderSpec(minValue: -20, maxValue: 20, defaultValue: 0, step: 1, unitKey: "pt", secondsMultiplier: 1, isFloat: true)),
+        SBTweak(key: "ControlIconViewFontWeight", domain: .globalPreferences, group: "Control Center",
+                titleKey: "Icon font weight",
+                detailKey: "Weight of the Control Center icon glyphs, 0 (light) to 1 (bold).",
+                slider: SBSliderSpec(minValue: 0, maxValue: 1, defaultValue: 0.5, step: 0.05, unitKey: "", secondsMultiplier: 1, isFloat: true)),
+        SBTweak(key: "forceSubdued", domain: .globalPreferences, group: "Control Center",
+                titleKey: "Subdued widget rendering",
+                detailKey: "Forces the subdued (dimmed) rendering for Control Center widgets."),
+        // --- iOS 27.3 Lock Screen complications (ChronoUIServices) ---
+        SBTweak(key: "showComplicationDataWhenPasscodeLocked", domain: .globalPreferences, group: "Lock Screen",
+                titleKey: "Show widget data when locked",
+                detailKey: "Shows Control Center and widget complication data even while the device is passcode-locked."),
+        // --- iOS 27.3 glass diagnostics (com.apple.SwiftUI via global domain) — debug/internal, may have no visible effect on public builds ---
+        SBTweak(key: "SolariumLiveTuning", domain: .globalPreferences, group: "Glass Debug",
+                titleKey: "Live glass tuning",
+                detailKey: "Enables DesignLibrary live glass tuning. Internal-install only \u{2014} usually has no effect on public builds."),
+        SBTweak(key: "GlassVisualWarnings", domain: .globalPreferences, group: "Glass Debug",
+                titleKey: "Glass visual warnings",
+                detailKey: "Shows Liquid Glass visual-warning overlays. Debug feature."),
+        SBTweak(key: "GlassVisualDebug", domain: .globalPreferences, group: "Glass Debug",
+                titleKey: "Glass visual debug mode",
+                detailKey: "Liquid Glass visual debug mode. Debug feature; expects a mode string.",
+                textField: true, placeholderKey: "Debug mode"),
+        // --- iOS 27.3 Control Center diagnostics (com.apple.chronod via global domain) — debug/test, may have no visible effect ---
+        SBTweak(key: "EnableDebugLabels", domain: .globalPreferences, group: "Control Center Debug",
+                titleKey: "Debug labels",
+                detailKey: "Shows Control Center debug labels. Debug feature."),
+        SBTweak(key: "debugSnapshotViewClient", domain: .globalPreferences, group: "Control Center Debug",
+                titleKey: "Debug snapshot client",
+                detailKey: "Debugs the Control Center snapshot view client. Debug feature."),
+        SBTweak(key: "debugPreferStaticClientSnapshots", domain: .globalPreferences, group: "Control Center Debug",
+                titleKey: "Prefer static snapshots",
+                detailKey: "Prefers static client snapshots in Control Center. Debug feature."),
+        SBTweak(key: "EmulateFallbackTreatment", domain: .globalPreferences, group: "Control Center Debug",
+                titleKey: "Emulate fallback treatment",
+                detailKey: "Emulates the Control Center fallback rendering treatment. Debug feature."),
+        SBTweak(key: "DebugRenderBoxSurfaces", domain: .globalPreferences, group: "Control Center Debug",
+                titleKey: "Render box surfaces",
+                detailKey: "Draws debug box surfaces in Control Center rendering. Debug feature."),
+        SBTweak(key: "SignpostOnEveryLiveMode", domain: .globalPreferences, group: "Control Center Debug",
+                titleKey: "Signpost every live mode",
+                detailKey: "Emits an os_signpost on every Control Center live mode. Debug/logging feature."),
+        SBTweak(key: "EnableMemoryStressTestingWithGaspar", domain: .globalPreferences, group: "Control Center Debug",
+                titleKey: "Memory stress testing",
+                detailKey: "Runs Control Center memory stress testing (Gaspar). May hurt performance and battery."),
+        SBTweak(key: "widgetRenderer", domain: .globalPreferences, group: "Control Center Debug",
+                titleKey: "Widget renderer",
+                detailKey: "Selects the Control Center widget renderer. Debug feature; expects a renderer name.",
+                textField: true, placeholderKey: "Renderer"),
+        SBTweak(key: "ControlIconViewImageScale", domain: .globalPreferences, group: "Control Center Debug",
+                titleKey: "Icon image scale",
+                detailKey: "Scale for Control Center icon images. Expects a scale value string.",
+                textField: true, placeholderKey: "Scale"),
+        // --- iOS 27.3 Photos / Phone / Calling / SystemStatus keys ---
+        SBTweak(key: "PhotosDiagnosticsDisabled", domain: .preferences, group: "Photos",
+                titleKey: "Disable Photos diagnostics",
+                detailKey: "Turns off the Photos diagnostics logging switch."),
+        SBTweak(key: "OverrideLocationAppOrGeneral", domain: .preferences, group: "Photos",
+                titleKey: "Location override",
+                detailKey: "Overrides whether Photos location uses the app or the General setting.",
+                textField: true, placeholderKey: "App or General"),
+        SBTweak(key: "IncludeScreenshots", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "Include Screenshots",
+                detailKey: "Includes screenshots in the main Photos library."),
+        SBTweak(key: "IncludeSharedWithYou", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "Include Shared with You",
+                detailKey: "Includes Shared with You items in the library."),
+        SBTweak(key: "IncludeFromMyMac", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "Include from My Mac",
+                detailKey: "Includes items synced from your Mac."),
+        SBTweak(key: "sharedAlbumShowCommentBadges", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "Shared album comment badges",
+                detailKey: "Shows comment badges on shared albums."),
+        SBTweak(key: "PXInternalUIDisabled", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "Disable internal Photos UI",
+                detailKey: "Hides the Photos internal (debug) UI."),
+        SBTweak(key: "allPhotosAspectFit", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "All Photos aspect fit",
+                detailKey: "Fits items to aspect ratio in the All Photos grid."),
+        SBTweak(key: "allPhotosAspectFitInCompact", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "All Photos aspect fit (compact)",
+                detailKey: "Aspect-fits the All Photos grid in compact width."),
+        SBTweak(key: "photosGridAspectFit", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "Photos grid aspect fit",
+                detailKey: "Fits items to aspect ratio in the photos grid."),
+        SBTweak(key: "photosGridAspectFitInCompact", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "Photos grid aspect fit (compact)",
+                detailKey: "Aspect-fits the photos grid in compact width."),
+        SBTweak(key: "didShowCurationFooter", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "Curation footer shown",
+                detailKey: "Marks the curation footer as already shown."),
+        SBTweak(key: "didShowCompletedCurationFooterAnimation", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "Curation footer animation shown",
+                detailKey: "Marks the completed-curation footer animation as shown."),
+        SBTweak(key: "curatedLibraryZoomLevel", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "Curated library zoom level",
+                detailKey: "Zoom level for the curated library view.",
+                textField: true, placeholderKey: "Zoom level", numericField: true),
+        SBTweak(key: "allPhotosColumns", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "All Photos columns",
+                detailKey: "Number of columns in the All Photos grid.",
+                textField: true, placeholderKey: "Columns", numericField: true),
+        SBTweak(key: "allPhotosLibraryPreferredIndividualItemsColumns", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "Library item columns",
+                detailKey: "Preferred individual-item columns in the library.",
+                textField: true, placeholderKey: "Columns", numericField: true),
+        SBTweak(key: "photosGridColumns", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "Photos grid columns",
+                detailKey: "Number of columns in the photos grid.",
+                textField: true, placeholderKey: "Columns", numericField: true),
+        SBTweak(key: "photosGridPreferredIndividualItemsColumns", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "Grid item columns",
+                detailKey: "Preferred individual-item columns in the grid.",
+                textField: true, placeholderKey: "Columns", numericField: true),
+        SBTweak(key: "searchPreferredIndividualItemsColumns", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "Search item columns",
+                detailKey: "Preferred individual-item columns in search.",
+                textField: true, placeholderKey: "Columns", numericField: true),
+        SBTweak(key: "lastRadarPromptAnsweredQuestionCount", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "Radar prompt answered count",
+                detailKey: "Number of answered questions in the last feedback prompt.",
+                textField: true, placeholderKey: "Count", numericField: true),
+        SBTweak(key: "infoPanelLastSnappedWidgetIdentifier", domain: .mobileSlideshow, group: "Photos",
+                titleKey: "Info panel last widget",
+                detailKey: "Identifier of the last snapped info-panel widget.",
+                textField: true, placeholderKey: "Identifier"),
+        SBTweak(key: "PhoneLayout", domain: .mobilePhone, group: "Phone",
+                titleKey: "Phone layout",
+                detailKey: "Layout mode for the Phone app.",
+                textField: true, placeholderKey: "Layout", numericField: true),
+        SBTweak(key: "TapRecentsToCall", domain: .mobilePhone, group: "Phone",
+                titleKey: "Tap Recents to call",
+                detailKey: "Tapping a recent entry places the call directly."),
+        SBTweak(key: "wantsDataLoadingWithNoUI", domain: .mobilePhone, group: "Phone",
+                titleKey: "Load data without UI",
+                detailKey: "Loads Phone data without showing its UI."),
+        SBTweak(key: "PhoneAppSafeModeEnabled", domain: .mobilePhone, group: "Phone",
+                titleKey: "Phone safe mode",
+                detailKey: "Runs the Phone app in safe mode."),
+        SBTweak(key: "WantsDebugForceRecentsCrash", domain: .mobilePhone, group: "Phone",
+                titleKey: "Force Recents crash (debug)",
+                detailKey: "Debug: forces a crash in Recents. Internal use."),
+        SBTweak(key: "DidFinishLoadingContent", domain: .mobilePhone, group: "Phone",
+                titleKey: "Finished loading content",
+                detailKey: "Marks Phone content as finished loading."),
+        SBTweak(key: "WantsKeypadDebug", domain: .mobilePhone, group: "Phone",
+                titleKey: "Keypad debug",
+                detailKey: "Debug: shows keypad debug labels. Internal use."),
+        SBTweak(key: "WifiCallingCallFailureAlertShowCount", domain: .mobilePhone, group: "Phone",
+                titleKey: "Wi-Fi calling alert count",
+                detailKey: "How many times the Wi-Fi calling failure alert has shown.",
+                textField: true, placeholderKey: "Count", numericField: true),
+        SBTweak(key: "filterUnknownCallersAsNewCallers", domain: .telephonyUtilities, group: "Phone",
+                titleKey: "Filter unknown callers as new",
+                detailKey: "Treats unknown callers as new callers when filtering."),
+        SBTweak(key: "DebugAllowedHandle", domain: .telephonyUtilities, group: "Phone",
+                titleKey: "Debug allowed handle",
+                detailKey: "Debug: an allowed call handle. Internal use.",
+                textField: true, placeholderKey: "Handle"),
+        SBTweak(key: "maxJunkLevel", domain: .telephonyUtilities, group: "Phone",
+                titleKey: "Max junk level",
+                detailKey: "Junk-call filtering threshold.",
+                textField: true, placeholderKey: "Level", numericField: true),
+        SBTweak(key: "BusinessConnectCallingDisabled", domain: .telephonyUtilities, group: "Phone",
+                titleKey: "Disable Business Connect calling",
+                detailKey: "Disables Business Connect calling (1 to disable).",
+                textField: true, placeholderKey: "0 or 1", numericField: true),
+        SBTweak(key: "showSubscriptionList", domain: .telephonyPreferences, group: "Phone",
+                titleKey: "Show subscription list",
+                detailKey: "Shows the carrier subscription list."),
+        SBTweak(key: "ContinuityCaptureDisabled", domain: .cameraCapture, group: "Phone",
+                titleKey: "Disable Continuity Capture",
+                detailKey: "Disables Continuity Capture during calls."),
+        SBTweak(key: "SBSensitiveUIEnabled", domain: .globalPreferences, group: "Phone",
+                titleKey: "Sensitive UI during calls",
+                detailKey: "Allows sensitive UI during calls instead of hiding it."),
+        SBTweak(key: "cloudKitEnabled", domain: .callHistory, group: "Call History",
+                titleKey: "Call history iCloud sync",
+                detailKey: "Enables iCloud sync for call history."),
+        SBTweak(key: "keepCallsTimeIntervalType", domain: .callHistory, group: "Call History",
+                titleKey: "Keep calls interval",
+                detailKey: "How long call history is kept (interval type).",
+                textField: true, placeholderKey: "Type", numericField: true),
+        SBTweak(key: "enableTTR", domain: .preferences, group: "Settings",
+                titleKey: "Enable Tap to Radar",
+                detailKey: "Enables the Tap-to-Radar diagnostics shortcut."),
+        SBTweak(key: "PSCoreSpolightSkipInternalManifests", domain: .preferences, group: "Settings",
+                titleKey: "Skip internal Spotlight manifests",
+                detailKey: "Skips internal manifests during Settings Spotlight indexing."),
+    ] + SBProfileCatalog.tweaks + SUCatalog.tweaks + StatusBarPreferenceCatalog.tweaks + ControlCenterPreferences.visibilityTweaks
 
     /// SpringBoard does not pick up its bound-default keys from
     /// `.GlobalPreferences.plist` on iOS 27+, so SB* glass tweaks mirror their
@@ -770,14 +1047,34 @@ final class SpringBoardModel: ObservableObject {
     var accessMethod: String { PlistStore.shared.accessMethod }
     var hasBackup: Bool { PlistDomain.allCases.contains { PlistStore.shared.hasBackup($0) } }
 
-    func hasBackup(for domains: Set<PlistDomain>) -> Bool {
-        domains.contains { PlistStore.shared.hasBackup($0) }
+    func hasBackup(for domains: Set<PlistDomain>, keys: Set<String>? = nil) -> Bool {
+        guard let keys else { return domains.contains { PlistStore.shared.hasBackup($0) } }
+        return backupKeys(for: editableTweaks(for: domains, keys: keys)).contains {
+            PlistStore.shared.hasBackup($0.key, keys: $0.value)
+        }
     }
 
     var dirty: Bool { state != baseline }
 
-    func isDirty(for domains: Set<PlistDomain>) -> Bool {
-        SBCatalog.availableTweaks(for: domains).contains { tweak in
+    private func editableTweaks(for domains: Set<PlistDomain>, keys: Set<String>?) -> [SBTweak] {
+        SBCatalog.availableTweaks(for: domains).filter { tweak in
+            keys?.contains(tweak.key)
+                ?? (tweak.group != StatusBarPreferenceCatalog.group && !ControlCenterPreferences.groups.contains(tweak.group))
+        }
+    }
+
+    private func backupKeys(for tweaks: [SBTweak]) -> [PlistDomain: Set<String>] {
+        var result: [PlistDomain: Set<String>] = [:]
+        for tweak in tweaks {
+            for domain in [tweak.domain] + tweak.mirrorDomains {
+                result[domain, default: []].formUnion([tweak.effectiveKey] + tweak.companionKeys)
+            }
+        }
+        return result
+    }
+
+    func isDirty(for domains: Set<PlistDomain>, keys: Set<String>? = nil) -> Bool {
+        editableTweaks(for: domains, keys: keys).contains { tweak in
             if tweak.textField {
                 return (textValues[tweak.key] ?? "") != (baselineText[tweak.key] ?? "")
             }
@@ -793,16 +1090,20 @@ final class SpringBoardModel: ObservableObject {
 
     func load() async {
         guard !loaded else { return }
+        await loadPreferences(SBCatalog.availableTweaks, replacing: true)
+    }
+
+    private func loadPreferences(_ tweaks: [SBTweak], replacing: Bool) async {
         let store = PlistStore.shared
-        let activeDomains = Array(Set(SBCatalog.availableTweaks.map(\.domain)))
+        let byDomain = Dictionary(grouping: tweaks, by: \.domain)
         let (snapshot, sliders, texts, explicit): ([String: Bool], [String: Double], [String: String], [String: String]) = await Task.detached {
             var result: [String: Bool] = [:]
             var sliderResult: [String: Double] = [:]
             var textResult: [String: String] = [:]
             var explicitResult: [String: String] = [:]
-            for domain in activeDomains {
+            for (domain, domainTweaks) in byDomain {
                 let dict = store.dictionary(for: domain)
-                for tweak in SBCatalog.tweaks(for: domain) {
+                for tweak in domainTweaks {
                     if tweak.textField {
                         if tweak.numericField, let n = dict[tweak.effectiveKey] as? NSNumber {
                             textResult[tweak.key] = n.stringValue
@@ -833,20 +1134,34 @@ final class SpringBoardModel: ObservableObject {
             }
             return (result, sliderResult, textResult, explicitResult)
         }.value
-        state = snapshot
-        baseline = snapshot
-        explicitState = explicit
-        baselineExplicit = explicit
-        sliderValues = sliders
-        baselineSliders = sliders
-        textValues = texts
-        baselineText = texts
+        if replacing {
+            state = snapshot
+            baseline = snapshot
+            explicitState = explicit
+            baselineExplicit = explicit
+            sliderValues = sliders
+            baselineSliders = sliders
+            textValues = texts
+            baselineText = texts
+        } else {
+            state.merge(snapshot) { _, current in current }
+            baseline.merge(snapshot) { _, current in current }
+            explicitState.merge(explicit) { _, current in current }
+            baselineExplicit.merge(explicit) { _, current in current }
+            sliderValues.merge(sliders) { _, current in current }
+            baselineSliders.merge(sliders) { _, current in current }
+            for tweak in tweaks where tweak.textField {
+                textValues[tweak.key] = texts[tweak.key]
+                baselineText[tweak.key] = texts[tweak.key]
+            }
+        }
         loaded = true
         SamaeLog.shared.append("[springboard] loaded \(snapshot.count) toggles from system plists")
     }
 
-    func apply(domains: Set<PlistDomain> = Set(PlistDomain.allCases)) async {
+    func apply(domains: Set<PlistDomain> = Set(PlistDomain.allCases), keys: Set<String>? = nil) async {
         guard !busy else { return }
+        let selectedTweaks = editableTweaks(for: domains, keys: keys)
         busy = true
         busyTitle = L("Applying changes…")
         log = []
@@ -883,7 +1198,7 @@ final class SpringBoardModel: ObservableObject {
                     perDomain[domain, default: [:]].updateValue(value, forKey: key)
                 }
                 for domain in targetDomains {
-                    for tweak in SBCatalog.tweaks(for: domain) {
+                    for tweak in selectedTweaks where tweak.domain == domain {
                         let targets = [domain] + tweak.mirrorDomains
                         if tweak.textField {
                             guard (desiredText[tweak.key] ?? "") != (baseText[tweak.key] ?? "") else { continue }
@@ -964,13 +1279,13 @@ final class SpringBoardModel: ObservableObject {
         log = collector.snapshot
         switch result {
         case .success(let flags):
-            for tweak in SBCatalog.availableTweaks(for: domains) {
+            for tweak in selectedTweaks {
                 if tweak.textField {
-                    baselineText[tweak.key] = textValues[tweak.key] ?? ""
+                    baselineText[tweak.key] = desiredText[tweak.key] ?? ""
                     continue
                 }
                 if tweak.explicitTriState {
-                    baselineExplicit[tweak.key] = explicitState[tweak.key] ?? "unset"
+                    baselineExplicit[tweak.key] = desiredExplicit[tweak.key] ?? "unset"
                     continue
                 }
                 baseline[tweak.key] = desired[tweak.key]
@@ -988,19 +1303,28 @@ final class SpringBoardModel: ObservableObject {
         }
     }
 
-    func restoreOriginal(domains: Set<PlistDomain> = Set(PlistDomain.allCases)) async {
+    func restoreOriginal(domains: Set<PlistDomain> = Set(PlistDomain.allCases), keys: Set<String>? = nil) async {
         guard !busy else { return }
         busy = true
+        defer { busy = false }
         busyTitle = L("Restoring…")
         log = []
         let collector = LineCollector(tag: "springboard")
         let store = PlistStore.shared
-        let targetDomains = PlistDomain.allCases.filter { domains.contains($0) && store.hasBackup($0) }
+        let scopedTweaks = keys.map { editableTweaks(for: domains, keys: $0) }
+        let scopedKeys = scopedTweaks.map(backupKeys(for:))
+        let targetDomains = PlistDomain.allCases.filter { domain in
+            if let scopedKeys {
+                guard let domainKeys = scopedKeys[domain] else { return false }
+                return store.hasBackup(domain, keys: domainKeys)
+            }
+            return domains.contains(domain) && store.hasBackup(domain)
+        }
         let result: Result<Bool, Error> = await Task.detached(priority: .userInitiated) {
             do {
                 var touchedGlobal = false
                 for domain in targetDomains {
-                    _ = try store.restore(domain, log: { collector.add($0) })
+                    _ = try store.restore(domain, keys: scopedKeys?[domain], log: { collector.add($0) })
                     if domain == .globalPreferences { touchedGlobal = true }
                 }
                 return .success(touchedGlobal)
@@ -1009,12 +1333,15 @@ final class SpringBoardModel: ObservableObject {
                 return .failure(error)
             }
         }.value
-        busy = false
         log = collector.snapshot
         switch result {
         case .success:
-            loaded = false
-            await load()
+            if let scopedTweaks {
+                await loadPreferences(scopedTweaks.filter { targetDomains.contains($0.domain) }, replacing: false)
+            } else {
+                loaded = false
+                await load()
+            }
             suggestRespring = true
             alertMessage = L("Original preferences restored. Refresh SpringBoard to apply.")
         case .failure(let error):

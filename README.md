@@ -2,51 +2,189 @@
   <img src="docs/icon-rounded.png" alt="Samae" width="112" height="112">
 </p>
 
-<h1 align="center">Samae</h1>
+<h1 align="center">Samae — elixss's personal fork</h1>
 
 <p align="center"><b>Your iPhone. Your look. No jailbreak required.</b></p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/source-3.0.2-blue" alt="Source version 3.0.2"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/base-3.8.8-blue" alt="Based on Samae 3.8.8"></a>
   <a href="#install"><img src="https://img.shields.io/badge/iOS-26.0%20%E2%80%93%2027.4%20beta%201-black?logo=apple" alt="Supports iOS 26.0 through 27.4 beta 1"></a>
   <a href="#install"><img src="https://img.shields.io/badge/jailbreak-not%20required-success" alt="No jailbreak required"></a>
-  <a href="https://github.com/Mikasa-san/Samae"><img src="https://img.shields.io/badge/Swift-SwiftUI-orange?logo=swift" alt="SwiftUI"></a>
+  <a href="https://github.com/Mikasa-san/Samae"><img src="https://img.shields.io/badge/upstream-Mikasa--san%2FSamae-orange" alt="Original Samae project"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue" alt="License"></a>
 </p>
 
-<p align="center">
-  <a href="https://www.paypal.me/hitoris">
-    <img src="https://img.shields.io/badge/%F0%9F%92%96%20Donate-Keep%20this%20project%20up-ff5fa2?style=for-the-badge&logo=paypal&logoColor=white&labelColor=ff8fc7" alt="Donate via PayPal" height="46">
-  </a>
-</p>
-
-<p align="center"><b>💖 Love Samae? A little donation helps keep this project up! 💖</b></p>
+> **Public personal fork by elixss.** This is an independently maintained research
+> build based on [Mikasa-san's Samae](https://github.com/Mikasa-san/Samae).
+> It is not an upstream Samae release. The fork combines upstream Samae 3.8.8,
+> its Cyanide-derived iOS 27 tools, my iPhone 17 Pro Max and iPhone Duo work,
+> and [DuoLeft](https://github.com/elixss/DuoLeft). Source and issue reports are public.
+> Device-specific test results are in the [fork device matrix](docs/fork-device-matrix.md).
 
 **Samae is a no-jailbreak customization toolbox for your iPhone.** It brings wallpaper creation, app icons and themes, hidden system preference editors, per-app artwork and sounds, cache cleanup, status bar controls, and backups together in one SwiftUI app.
 
-> **Research fork:** This branch adds the guarded iPhone 17 Pro Max Terminus
-> tools, live animation speed, Camera Control → native flashlight, file
-> browser and app-data tools, diagnostics, and ringtone import. The SpringBoard
-> tweaks are limited to exact admitted builds and reset on reboot. See
-> [Research build notes](#research-build-notes) and the
-> [Camera Control proof](docs/camera-control-flashlight.md).
+**This fork's additions:** DuoLeft is an opt-in native tweak on the closed iPhone
+Duo (`iPhone19,4`, `24B91034`). It moves the Dock, status items, Dynamic Island
+and app controls left and keeps the Home Screen page when changing sides. The
+standalone DuoLeft alpha.4 passed its seventh run on that device; the Samae
+integration has not yet been injected on hardware. Camera Control Flashlight is
+ported from the local Cyanide source for that Duo and the iPhone 17 Pro Max
+(`iPhone18,2`, `24B156`); the merged Samae build has not yet had a device run.
+Upstream's One-Shot Tweaks provides the current drag-coefficient control.
 
-Version **3.0** rebuilds the wallpaper suite, makes access automatic on more iOS versions, and adds native search and a set of new app tools. Source version **3.0.2** keeps those changes and automatically falls back from Terminus to hotd0g/Splork if Terminus cannot open on iOS 27.0–27.2.1. Samae supports **iOS 26.0 through 27.4 beta 1**, with automatic Terminus file access on iOS 27.0–27.2.1 and an automatic carrier setup on iOS 27.3+.
+Version **3.8.8** pulls JinSB 1.0.14's native-runtime freeze and injection-speed fixes into **Samae Native Runtime**: closing Samae while SpringBoard is inside a hook no longer leaves SpringBoard waiting, and the injector's helper lock is held for less time. The runtime still runs on Samae's single newer Terminus engine, compiled into the app with Samae naming and MilkyWay, Atria, DuoMirror, Dock5, 2nd, NetHUD and the built-in JavaScript source. Tweak Sources uses the native source manager, JavaScript runtime and `source_template` format; the repository includes `source_template/` and `source/`. JinSB remains credited. The release keeps 3.8.7's single-engine cleanup, 3.8.5's beta-build fixes, 3.8.4's calibrated Terminus waits, 5 App Dock path, PosterBoard routing and earlier fixes. It supports **iOS 26.0 through 27.4 beta 1**, with automatic Terminus file access on iOS 27.0–27.2.1 (A18/M4 chips require a manual Run Terminus) and automatic carrier setup on iOS 27.3+. The native runtime needs arm64e and iOS 27.0–27.2.1.
 
 See [the changelog](CHANGELOG.md) for every source change. In the app, open **Settings → What’s New** for highlights, the full release notes, and earlier releases.
 
-[Install](#install) · [What’s new](#whats-new-in-302) · [Screenshots](#screenshots) · [Features](#feature-tour) · [Access](#access-modes) · [Releases](#releases) · [Troubleshooting](#troubleshooting)
+[Install](#install) · [What’s new](#whats-new-in-388) · [Screenshots](#screenshots) · [Features](#feature-tour) · [Access](#access-modes) · [Releases](#releases) · [Troubleshooting](#troubleshooting)
+
+## What’s new in 3.8.8
+
+- **Freeze fix when closing inside a hook.** JinSB 1.0.14's dead-man change now answers the exception SpringBoard was working on if Samae disappears, and hook calls return through a per-depth gate. A late return reaches the hooked method's caller instead of waiting on an invalid address.
+- **Shorter injection lock.** Helper-lock polling drops from 50 ms to 3 ms, a previous stack slot is reused for later injections, and the candidate thread limit drops from seven to three.
+- **Hook-name safety.** Hook selector storage grows from 128 to 768 bytes and gains gate-generation and lost-thread handling.
+- **No architecture change.** 1.0.14 only changes the hook/injector layer. The single Terminus engine, Samae naming, native Tweak Sources, source IDs and JinSB credits remain as in 3.8.7.
+- **Experimental and device-unvalidated.** Still needs arm64e and iOS 27.0–27.2.1; a bad hook can freeze or restart SpringBoard. No physical-device validation was possible.
+
+## What’s new in 3.8.7
+
+- **One Terminus.** JinSB's older `terminus/` snapshot is gone. The native runtime's kernel adapter opens Samae's single Terminus engine, then closes the session after injection. There is no second engine, no second set of templates and no duplicate kernel setup.
+- **Samae Native Runtime.** The runtime is now part of the Samae app instead of a separate `JinSBNative.framework`. Paths, facades and UI use Samae naming. It is opt-in at **Tools → Tweaks & Sources → Samae Native Runtime**; starting it releases Samae's Terminus session and keeps Samae's Terminus routes off for the rest of the run.
+- **Cleaner native tweaks.** The duplicate native Cylinder and its Lua copy were removed. Samae's existing Cylinder remains. The native runtime keeps MilkyWay, Atria, DuoMirror, Dock5, 2nd, NetHUD, and the built-in JavaScript tweaks.
+- **Tweak Sources on native hooks.** Sources now use the `source_template` format (`source.json`, `package.json`, `tweak.js`) and the native JavaScript runtime. The repository includes `source_template/`, the built-in `source/` folder and `tools/make_source.py`. Samae's old RepoTweaks JSON-feed engine and the Live Tweaks downloaded-JS toggle were removed; existing built-in RemoteCall tools remain.
+- **Credits.** JinSB's runtime, native tweaks, source format and JavaScript tweaks are included with the author's permission. Attribution remains in the app credits, README, third-party notices and the [JinSB notice](Sources/Access/SamaeNative/NOTICE-JinSB.txt).
+- **Experimental and device-unvalidated.** The native runtime still installs hooks inside SpringBoard. It needs arm64e and iOS 27.0–27.2.1; a bad hook can freeze or restart SpringBoard. This build has compile/static verification only.
+
+## What’s new in 3.8.6
+
+- **Native hook runtime, opt-in.** **Tools → Tweaks & Sources → JinSB Native Runtime** opens JinSB's log, tweak and source tabs in an embedded framework. MilkyWay, Atria, DuoMirror, Dock5, 2nd, NetHUD, Cylinder and the built-in JavaScript source (ClearDock, LabelFade, NoPageDots) are included. It needs arm64e and iOS 27.0–27.2.1.
+- **One hook channel at a time.** Starting native mode stops Samae Live Tweaks and releases Samae's Terminus kernel session. Samae's Terminus routes stay disabled for the rest of the run, because both engines use SpringBoard's exception/hook channel.
+- **Process-scoped.** JinSB cannot remove its hooks without ending the Samae process. Closing the JinSB screen after injection does not remove them. Terminate Samae to return to normal Samae/Terminus; the next launch starts in normal mode.
+- **Experimental.** Hooks run inside SpringBoard, so a faulty hook can freeze or restart it. The runtime is built as its own framework with its own Mach-O header and resources. This build has no physical-device validation.
+- **Permission and licences.** The unlicensed runtime and MilkyWay/DuoMirror are included under the JinSB author's stated permission, confirmed by the user. GPL-3.0/AGPL-3.0/MIT components keep their licences; see [JinSB native notice](Sources/Access/SamaeNative/NOTICE-JinSB.txt) and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## What’s new in 3.8.5
+
+- **JinSB 1.0.13 pulled.** Its GPL-3.0 Terminus beta-build changes are now in Samae: the KASLR function-start scan handles direct-only functions without a `bti c` landing pad, and the host-statistics scan recognises the iOS 27.0 beta `umaddl` signature.
+- **Unsafe betas blocked.** iOS 27.0 beta 1 and beta 2 (`24A5355q`, `24A5370h`) are rejected before kernel work. Their ANE driver takes two more objects from the forged context.
+- **Native hook runtime deferred.** 3.8.5 did not include the native hook runtime, MilkyWay, Atria or DuoMirror. 3.8.6 adds them as an opt-in embedded framework after the author's permission was confirmed. See [JinSB review](docs/jinsb-review.md).
+
+## What’s new in 3.8.4
+
+- **Faster when the device permits it.** Samae now measures whether Terminus' kernel stores are visible when the write returns. Only after three successful probes does it shorten the fixed 1.2 s settle and 1.5 s unload waits; otherwise the original waits remain. `--no-store-calibration` disables the measurement.
+- **Socket install safety.** The socket receive tail is now confirmed visible before the kernel's next send can use it.
+- **5 App Dock covers the Duo.** The standalone action now uses SBCustomizer's all-scene Dock patch for counts 4–7, so per-scene floating Docks are handled without changing the Home Screen grid.
+- **JinSB audit:** Samae already had Cylinder, ClearDock, NoPageDots, network speed, Atria-style layout setters and the floating-Dock five-icon path. Samae's Terminus core is newer than JinSB's and was kept. MilkyWay, DuoMirror Reachability, exact two-line 2nd and partial LabelFade require JinSB's native hook runtime, which 3.8.4 did not bundle; 3.8.6 adds it as an opt-in embedded runtime. Details: [JinSB review](docs/jinsb-review.md).
+
+## What’s new in 3.8.3
+
+- **PosterBoard follows Terminus.** Its native `.tendies` importer, remove/reset actions, Studio PosterBoard Bridge, installed-poster manager and C/CSStore reader all use Samae's shared access path. When Terminus is active, PosterBoard reads and writes through the Terminus tokens instead of the hotd0g XPC service.
+- **Accurate route reporting.** The C/CSStore bridge no longer labels every grant as hotd0g. PosterBoard imports now log the active route as `(access: Terminus sandbox)`.
+- **Fallback unchanged.** If Terminus cannot run, PosterBoard still uses the shared hotd0g/Splork route.
+
+## What’s new in 3.8.2
+
+- **Terminus-first access.** Wallet, Call Recording Tones, the status bar and preference tools now report **Terminus sandbox** when Terminus tokens cover their files. The I/O was already using those tokens; it is no longer mislabeled as hotd0g.
+- **Icon Themes works without the hotd0g XPC grant.** Apple's `Library/WebClips` storage class is not opened by an ordinary Terminus root token. When the signed app lacks WebClips access, Icon Themes now uses Samae's Terminus-native real-app-icon engine instead of waiting for a VoiceShortcuts XPC connection that can be interrupted by a mismatched signing profile.
+- **A visible choice.** Each Icon Themes screen shows whether it is using Terminus real icons or WebClips. Real-icon mode replaces the app's actual icon; Hide labels and Hide original do not apply in that mode. Apps without an `Assets.car` cannot use it. Turn the switch off to keep WebClips.
+- **WebClips entitlements included.** The app declares both WebClips capabilities. If your signer preserves them, WebClips works directly without the helper. If it strips them, Terminus real-icon mode is the default instead of an XPC failure.
+
+## What’s new in 3.8.1
+
+- **Reset and Restore no longer crash on iOS 27.3.** The in-app SystemStatus helper was returning an NSError that its own autorelease pool had already freed. The helper now returns a valid error.
+- **Accurate Restart SpringBoard prompt.** Samae checks for the status-bar publisher entitlements before trying the in-process update. If the signed app has them, a successful refresh offers **Restart SpringBoard**. If it does not — or the refresh fails — Samae tells you to reboot instead of offering a restart that would not clear the live override. On Terminus devices, the SpringBoard fallback still runs first for iOS 27.0–27.2.1.
+- **Signing:** to use the in-app live refresh on iOS 27.3, the signed app must carry `com.apple.systemstatus.domains` and `com.apple.systemstatus.publisher.domains` for `status-bar-overrides`, plus `com.apple.UIKit.status-bar-override-allow`. If your signer strips those private entitlements, reset/restore will safely ask for a reboot instead.
+
+## What’s new in 3.8.0
+
+- **Live Tweaks stability.** The cooperative PAC signer stops using a full CPU core while idle, and an interrupted SpringBoard run loop is retried within the hold limit. This is the Beta 8 fix for the heat and restarts that could appear while Live Tweaks stayed open in the background.
+- **FastLockX Lite.** The screen-state gate is corrected, and Face ID authentication can dismiss the cover sheet from inside SpringBoard without waiting for another host round trip. This path stays experimental.
+- **Call Recording Tones.** Silence now matches the device's own tone and is verified by decoding it back. Restore leaves a newer stock tone from an iOS update untouched instead of overwriting it with an old backup.
+- **Carrier names with a line break.** Carrier Alias now builds the exact raw-name rule SpringBoard requires for carriers that report a trailing line break.
+- **MobileGestalt region safety.** Region changes edit only an existing RegionInfo key and never add a missing one, avoiding a cache rebuild at boot.
+- **iPhone Duo.** Hide Dock Background now handles the floating Dock on both screens.
+- **More supported devices.** iPhone 12 mini and 12 Pro Max on 27.0.1 (24A446) are admitted by default, with upstream validation records for the iPhone 13 Pro Max 24A446 and iPhone 15 Pro 24B156 profiles.
+- **Terminus main reviewed.** The newer Terminus main is a source-reduction/offset rewrite that would remove APIs and fallback paths Samae uses; its KASLR memory-pressure improvement is already present. No core regression is imported.
+
+## What’s new in 3.7.3
+
+- **Hide and unhide now stick.** Applying status bar changes writes the archive and replaces the live status-bar-overrides domain, so a previously hidden battery, Wi-Fi, signal, clock or other icon is removed instead of winning SpringBoard's next merge.
+- **Restore and reset clear the live state.** Deleting the archive or restoring the original status bar now clears the live domain too, so the old override does not come back after a respring.
+- **Restart SpringBoard, not a dead-end refresh.** When the live update succeeds, Samae offers **Restart SpringBoard**. If the live domain could not be refreshed, it asks for a full reboot instead of suggesting a respring that would restore the old state.
+- **iOS 26 is covered.** The archive format is now used starting with iOS 26, and Hide Icons is exposed there as well.
+- **cfprefsd refresh.** SpringBoard, UIKit, GlobalPreferences and SystemStatus caches are flushed after each status-bar change.
+- **Signing note:** the direct publisher needs the status-bar-overrides SystemStatus entitlements declared in `Samae.entitlements`. A Terminus build without them uses SpringBoard's entitled publisher as a fallback on iOS 27.0–27.2.1.
+
+## What’s new in 3.7.2
+
+- **MobileGestalt writes fixed on Terminus.** Cache writes now use the shared Terminus file backend, which requests the exact SystemGroup sandbox extension, clears lock flags, and uses the APFS ownership helper only when the cache is not writable. The original owner is restored afterwards.
+- **Retries after access is restored.** A failed SystemGroup path grant is no longer cached for the rest of the launch, so the next write after Test Access or returning to the foreground can acquire the extension.
+- **Clearer failures.** A write error reports the specific Terminus/file reason, and a failed ownership restore is reported instead of being treated as success.
+- **Older builds:** the protected-path extension was added in 3.5. Builds from 3.2.1 and earlier need to update to 3.7.2.
+
+## What’s new in 3.7.1
+
+- **Duplicate SpringBoard switches removed.** **Hidden SpringBoard Settings** no longer repeats nine quick toggles that **System Tweaks** already exposes. Notes Debug Mode and Reduce Motion remain there because they aren't in the central catalog.
+- **Unique catalog identifiers.** The Feedback Assistant and Performance Trace visibility switches now use unique internal IDs while still writing the real `SBIconVisibility` preference key to their existing domains.
+- **Regression coverage.** Tests now check for duplicate SpringBoard catalog keys and accidental overlap between the hidden quick switches and the central catalog.
+
+## What’s new in 3.7
+
+- **Process Viewer.** A userspace process list with CPU, memory, thread count, PID and process-kind filters, plus per-process detail with scheduling, CPU time, I/O, threads and live metrics. It reads Apple's MetricMeasurement trace and the private MXM metrics API; it never reads kernel memory. Force Quit is not included.
+- **Daemon Manager.** A modern launchd manager with search, advanced groups, group and per-service toggles, a first-use warning and a staged save bar. Saving needs a live Terminus kernel session, re-reads launchd's list, backs up the original, and replaces it as XML with a cloned new inode. Only catalog-approved labels can change; Samae never stops or restarts a running daemon.
+- **App Decrypt.** Pick an installed App Store app, follow a non-dismissible progress sheet, and share or delete the unsigned IPA from the library. It reads the target's FairPlay-backed pages from its running process, so it covers the main app and loaded frameworks; extensions, Watch apps and unloaded frameworks are left out or fail. Requires iOS 27.0–27.2.1 Terminus with a local Duo or A13 legacy SpringBoard session.
+- **Engine and quality.** Read-only object-range VM mappings and the iOS 27 entry/refcount guard are prerequisites for App Decrypt. Process Viewer sampling runs off the main actor, captures coalesce, and hidden views no longer capture. New static coverage covers the writer, engine and gating.
+
+## What’s new in 3.6
+
+- **Device Tweaks.** New **CarPlay without Siri**, **Powercuff**, **Carrier Alias** and **FastLockX Lite** tools, with editors and warnings. CarPlay and Powercuff need the Duo engine; Carrier Alias and FastLockX Lite also work on the A13 legacy SpringBoard path.
+- **Live Tweaks.** An opt-in mode that keeps one SpringBoard session open and refreshes **StatBar**, **NSBar** and **NiceBar Lite** while you use other apps. It includes a background-audio keep-alive, a main-run-loop pump so SpringBoard stays responsive, and stops before every respring. It can also run installed downloaded JavaScript tweaks. One SpringBoard session per launch; force-quitting live mode can freeze SpringBoard, so the UI warns and offers an explicit Stop action.
+- **Tweak Sources and Install Queue.** Add HTTPS repository sources, refresh and browse packages, and queue installs, updates and removals. Applying a queue row downloads the JavaScript file; applying all only clears successful rows. Downloads run only from Live Tweaks and never while a live session is already using scripts.
+- **Cylinder (experimental).** 71 Home Screen page effects (9 built-in and 62 scripted), with search and ordered combination. The effect is baked in Samae and installed once through RemoteCall; no hooks are injected. Cylinder and Lua notices are included.
+- **Terminus Beta 7 engine additions.** Named Duo sessions for CarPlay and thermalmonitord, A13 named-target support for the guarded CarPlay path, newer-process lookup, and safer RemoteCall target checks.
+
+## What’s new in 3.5
+
+- **Terminus Beta 7 engine fixes.** The bundled Terminus integration now includes the applicable Beta 7 changes: the corrected iOS 27 `p_ucred` offset, iPhone 15 Pro/Pro Max `24A446` process anchors, iPhone 18 anchor data, pointer-aware process-list lookups, and a no-PAC fallback that keeps the canonical NO_PTRAUTH path on arm64-hosted installs. Samae keeps its iOS 26 support and existing fallback routes.
+- **Protected-path file access.** The 3-App Bypass, Configuration Profiles (including Supervision) and MobileGestalt cache request a Terminus sandbox extension for their exact SystemGroup or bundle path when the broad tokens are insufficient. Immutable and append flags are cleared and restored around the affected writes, and 3-App Bypass restores each bundle’s original owner, mode and flags.
+- **Double-Tap to Lock.** The gesture now attaches to the whole Home Screen, keeps page-level catchers as a fallback, and removes old catchers. It should keep working after you install apps.
+- **iPhone Duo Dock.** SBCustomizer resolves the Dock through the root, folder and floating-Dock views, patches portrait and landscape layout providers, and refreshes the floating Dock in every Scene.
+- **Build 3.5 (19).** arm64e, with the earlier 3.4 tools unchanged.
+
+## What’s new in 3.4
+
+- **Real App Icon.** Replace an app's actual Home Screen icon by rebuilding its `Assets.car`, with separate light and dark icons, automatic backups and restore. Apply several icons and refresh the Home Screen once; apps with iOS 26 layered icons are flagged, and flat internal-link icon renditions are handled.
+- **Keyboard Skin.** Recolor the WeType keyboard, replace its key and toolbar icons, import `.zip` skin packs, and keep light and dark appearances apart. Originals are backed up and can be restored.
+- **System Font.** The Font Overwrite tool now has a Chinese target alongside Regular, Mono, Italic and Emoji, a font patcher that adapts ordinary fonts for iOS, copy-mode font import from other apps, a local font catalog and repositories, automatic Chinese-target selection, and custom system-path replacement.
+- **Lock Screen Clock Font.** Import a font to restyle the Lock Screen clock digits while keeping the selected style; adjust size and spacing with a live preview and restore the original at any time.
+- **Home Screen and clock extras.** Sort apps by icon color in **Layout & Sorting**, with folders kept intact. **Live-ticking seconds** is available as an opt-in, off-by-default toggle in Terminus Remote Tweaks because a per-second refresh can make SpringBoard lag.
+- **Hidden SpringBoard Settings.** Quick switches for normally hidden preference keys, including Show Touches, Show Build Version, Metal HUD, Low Battery alerts, breadcrumbs, lock after respring, paste sounds and notifications, App Store and Notes debug gestures, and Reduce Motion.
+- **SamaeTerminus internals.** The new engines, tools and files use `SamaeTerminus...` names. Legal and license notices remain.
+
+## What’s new in 3.3
+
+- **Terminus Beta 6 engine.** Synced to upstream main at `620b70d`: 560 exact device/build profiles, 151 on the default allowlist, 21 available through Experimental, and 11 sealed HWX templates. iPhone 16, 16 Plus and 16 Pro Max on 27.2.1 use the new write method; iPhone 15 Pro and 15 Pro Max reach the Home Screen again on 27.2 and 27.2.1; iPhone 11 on 27.2 (`24B120`) uses the `24B119` kernelcache; iPhone 16 Pro Max on 27.2 beta 2 (`24B5089g`) gets a validated RemoteCall target.
+- **Experimental Terminus.** Settings → Access can opt in when a device has a provisional manifest profile that is not on the default allowlist. Run Terminus keeps its restart warning; a failed or restarted run is possible.
+- **One-Shot Tweaks.** New tool with Disable App Library, Disable Icon Fly-In, Hide New App Dots, Hide Dock Background, Hide Page Dots, Zero Wake Animation, Zero Backlight Fade, Double-Tap to Lock and Drag Coefficient. All selected tweaks apply in one SpringBoard session.
+- **Home Layout Extras.** Home Screen and Dock padding and per-icon scaling, including smaller icons. iPad Dock now works on iOS 27 and SBCustomizer carries the Beta 6 iPad fixes.
+- **Samae and Terminus naming throughout.** App-visible labels, errors, logs and localization use Samae and Terminus. Samae-owned Terminus files and symbols use `SamaeTerminus...` names, the Terminus tree uses TitleCase folders (`Tweaks`, `Kernel`, `Utils`, `Research`), and legacy third-party internal identifiers are gone. Upstream source and license notices remain.
 
 ## What’s new in 3.0.2
 
-- **Automatic Terminus fallback.** On **iOS 27.0–27.2.1 (24A/24B)**, if Terminus fails to open, Samae automatically switches to **hotd0g/blobswap file access** and **Splork’s legacy MobileGestalt cache token** in the same process. No relaunch or reinstall is needed, and a fresh launch tries Terminus again.
+- **Automatic Terminus fallback.** On **iOS 27.0–27.2.1 (24A/24B)**, if Terminus fails to open, Samae automatically switches to **hotd0g/blobswap file access** and **Splork’s legacy MobileGestalt cache token** in the same process. No relaunch or reinstall is needed. On devices where fresh runs are automatic, a fresh launch tries Terminus again.
 - **One effective route everywhere.** File grants, direct I/O, UIKit/CSStore, MobileGestalt, TwitterGlass, Settings, and Test Access now all follow the active route. If the Terminus fallback also cannot discover a carrier, Settings → Access falls back to the **On My iPhone** folder picker instead of showing Terminus-only guidance.
-- **Better diagnostics.** A failed Terminus run is recorded in Session Log with the automatic switch to hotd0g/Splork. **Settings → Access → Test Access** retries Terminus, then probes the hotd0g carrier, XPC connection, Splork token, and representative system paths.
+- **Better diagnostics.** A failed Terminus run is recorded in Session Log with the automatic switch to hotd0g/Splork. **Settings → Access → Test Access** checks the Terminus route, then probes the hotd0g carrier, XPC connection, Splork token, and representative system paths. It also has a **Share Logs** button that exports the report, saved Terminus state, and the full Session Log in one file.
+- **Terminus build and A18 safety.** Device builds are **arm64e**, matching the Terminus core, because the Terminus/RemoteCall paths use arm64e pointer-authentication paths. On **A18, A18 Pro and M4** devices a fresh Terminus chain is never started automatically: a run can restart the iPhone. Use **Settings → Access → Run Terminus**, which asks for confirmation. Test Access asks for the same confirmation before starting an inactive A18/M4 chain. An explicit run always establishes the kernel backend even when cached sandbox tokens exist; cached tokens alone only keep file access working for the rest of the boot.
+- **Complete Terminus integration.** Samae now carries the upstream Terminus source from Beta 6 (main at `620b70d`): full exploit entry point, persistence layer, device prober, live PID-hash process lookup, beta-build gate, RemoteCall and A13 session code, 560 exact profile rows and 11 sealed HWX templates. The analysis tools and 560 device-profile records are in `tools/terminus`, and the VPhone debug bridge assets are in `vphone-assets`. SpringBoard tools use the **Duo general session** on 42-bit targets; A13 keeps the legacy 39-bit path. The Duo session is released as soon as each one-shot tweak finishes, so SpringBoard's main thread is not left held.
+- **iPhone 16 and test-branch fixes.** The KASLR search now limits iPhone 16, 16 Plus and 16e to 2560 MB held (and other 8 GB phones to 5 GB where needed), releases memory faster under pressure, and uses the corrected two-map zero carrier for iPhone 16 on 27.2.1. Live process lookup replaces recorded addresses as the primary path, iOS 27.0–27.2 beta iPhones get kernel/file tools only, iPad Air 5/M1 profiles and the iPadOS 27.0 alias are included, and Arrange Pages removes empty trailing pages.
+- **Socket-carrier shutdown on background/exit.** Samae now stops the Duo SpringBoard session and releases the Terminus ANE/KRW socket carrier synchronously when terminating, about ten seconds after entering the background, and **before every respring**. This mirrors the upstream `sbflush` fix and prevents iOS from closing the modified socket after the app process is gone or while SpringBoard is restarting.
+- **Clearer device identity in logs.** Every new session header now names the actual model instead of just “iPhone”, for example **iPhone 16 (iPhone17,3)**.
+- **iPhone Duo safety.** MobileGestalt's **Enable iPadOS UI** switch is disabled on iPhone Duo (`iPhone19,4`) because enabling those capabilities can boot-loop that model. The option stays disabled and cannot be re-enabled from the tool, and Apply removes an existing iPadOS UI override if one is present. Other models are unchanged.
 - **Faster rebuilds.** The new [build-ipa.sh](scripts/build-ipa.sh) keeps a reusable DerivedData path, defaults to incremental Swift compilation, disables the index store, and skips dSYM generation. It also ad-hoc signs the widget and app with their entitlements before packaging. GitHub Actions uses the same script and caches its DerivedData plus Xcode's shared module caches between runs; the first cold build still compiles everything.
 
 ## What’s new in 3.0
 
-- **Automatic access on iOS 27.** On **iOS 27.0–27.2.1 (24A/24B)**, Terminus runs automatically and issues sandbox tokens for `/` and `/private/var`, covering full file access and the MobileGestalt cache with no carrier folder. On **iOS 27.3–27.4 beta 1**, hotd0g creates its FileProvider carrier from a file in Samae’s own Documents, so there is no *On My iPhone* folder to pick. iOS 26 keeps hotd0g/blobswap and Splork.
+- **Automatic access on iOS 27.** On **iOS 27.0–27.2.1 (24A/24B)**, Terminus runs automatically on non-A18/M4 devices and issues sandbox tokens for `/` and `/private/var`, covering full file access and the MobileGestalt cache with no carrier folder. On A18/M4, tap **Run Terminus** to start a fresh chain. On **iOS 27.3–27.4 beta 1**, hotd0g creates its FileProvider carrier from a file in Samae’s own Documents, so there is no *On My iPhone* folder to pick. iOS 26 keeps hotd0g/blobswap and Splork.
 - **A rebuilt wallpaper suite.** **Samae Studio** gets a new layout for **Morph & Depth**, **Video Wallpaper**, and **Landscape Presets**. The Cloud gallery carries **Camlo Official, CAPlayground, and Nugget** channels plus built-in landscapes. Import accepts video and custom feeds, Vault previews and shares packs, and **Installed Wallpapers** shows the device’s actual Lock Screen and Home Screen snapshots and original HEIC artwork.
 - **Native search where you need it.** The iOS navigation-bar search field now appears in **Tools, MobileGestalt, System Tweaks, UIKit, resolution presets, profile switches, and the wallpaper catalogue**, as well as the app pickers and per-app tools. It uses the system keyboard and clear control.
 - **Better app data tools.** **App Caches** resolves real app names and icons from LaunchServices, scans with inline progress, groups results by app data, shared App Groups, and extensions, and lets you inspect or clean a category. App icons also fall back through App Group and extension parents before asking the App Store.
@@ -112,10 +250,15 @@ See [the changelog](CHANGELOG.md) for every source change. In the app, open **Se
 
 | Feature | What it does |
 | --- | --- |
-| **Change Resolution** | Set a custom render resolution from searchable device and pixel-dimension presets, or enter dimensions manually. The original plist is backed up first, the write is verified, and **Restore original resolution** is available. |
-| **Status Bar** | Customize the carrier name (including dual-SIM), signal bars, clock text, battery percentage, Wi-Fi, and hidden system icons. Save and switch status bar presets, with one-tap restore. |
+| **Change Resolution** | Set a custom render resolution from searchable device and pixel-dimension presets, or enter dimensions manually (width 320–4096, height 480–4096; values above native make the UI smaller). The original plist is backed up first, the write is verified, and **Restore original resolution** is available. Respringing releases the Terminus kernel session first, so the new size applies instead of rebooting the device. |
+| **Status Bar** | Customize the carrier name (including dual-SIM), signal bars, clock text, battery percentage, Wi-Fi, and hidden system icons. Save and switch status bar presets, with one-tap restore. Terminus Remote Tweaks adds an opt-in live-ticking seconds mode, off by default. |
 | **Liquid Glass** | Dedicated switches for Liquid Glass behavior across the system, including glass dock, buttons, and Lock Screen appearance. |
 | **System Tweaks** | A large set of hidden preference toggles grouped across animations, display, Safari, clipboard, accessibility, writing direction, AirDrop, Dynamic Island, Lock Screen, power, date and time, and more. Search the full list. |
+| **Hidden SpringBoard Settings** | Quick switches for normally hidden SpringBoard and system preference keys, including Show Touches, Show Build Version, Metal HUD, Low Battery alerts, breadcrumbs, lock after respring, paste sounds and notifications, App Store and Notes debug gestures, and Reduce Motion. Values are read from cfprefsd where possible and written as verified plists. |
+| **Device Tweaks** | CarPlay without Siri, Powercuff thermal levels, Carrier Alias names and FastLockX Lite Always On. CarPlay and Powercuff need the Duo engine; Carrier Alias and FastLockX Lite also work through the A13 legacy SpringBoard path. |
+| **Live Tweaks** | Keep StatBar, NSBar and NiceBar Lite updating while you use other apps. Holds one local Duo SpringBoard session with a main-run-loop pump and a background-audio keep-alive. One session per Samae launch. Downloaded JavaScript tweaks run through Samae Native Runtime. |
+| **Tweak Sources** | Add HTTPS source addresses in the `source_template` format, refresh and browse packages, and install, update or remove them. The native source manager stores and validates the packages. Installed JavaScript runs through Samae Native Runtime after injection, with explicit third-party-code warnings. |
+| **Cylinder** | Experimental 71-effect Home Screen page animation picker, with search and ordered combination. Effects are baked in Samae and installed once through RemoteCall; the effect is removed by Apply/Remove or a respring. |
 | **Experimental** | Diagnostic profile keys and experimental toggles, including iOS 27.3 keys that can be tried on other versions. |
 | **UIKit** | Edit private UIKit keys per app or globally. Options now show readable names and descriptions; the app chooser has search, a global entry, and a custom bundle ID field. |
 | **MobileGestalt** | Enable or disable device capability flags across built-in, experimental, and saved custom entries. Search the list; an automatic backup is created before the first change, and changes require a full restart. |
@@ -132,6 +275,11 @@ See [the changelog](CHANGELOG.md) for every source change. In the app, open **Se
 | Feature | What it does |
 | --- | --- |
 | **Icon Themes** | Set custom icons per app or apply full themes from a grid/list browser. Use online repositories (including your own JSON), saved themes, or a theme folder named by bundle ID. Only installed apps are themed, and Clock and Calendar can be left untouched so their live icons keep animating. Auto-hide originals, check progress, and restore icons and layout from backup. |
+| **Real App Icon** | Replace an app's actual Home Screen icon by rebuilding its `Assets.car`, with separate light and dark icons. Apps with iOS 26 layered icons are detected and flagged. Apply several icons and refresh once; originals are backed up and restorable. |
+| **Keyboard Skin** | Recolor the WeType keyboard, replace key and toolbar icons, import `.zip` skin packs, and keep light and dark appearances apart. Original files are backed up before the first change. |
+| **System Font** | Replace Regular, Chinese, Mono, Italic and Emoji system fonts with local fonts or fonts from repositories. The font patcher adapts ordinary fonts for iOS, Chinese fonts select their target automatically, and a custom system path can be replaced directly. |
+| **Lock Screen Clock Font** | Import any font for the Lock Screen clock digits; adjust size and spacing with a live preview and restore the original at any time. |
+| **Home Screen layout & sorting** | Sort Home Screen pages by name, Apple-first order, first letter or icon color, with a live preview. Folders and the Dock are kept intact. |
 | **Home Screen Presets** | Save the whole Home Screen layout together with the applied theme, then restore that look later. |
 | **Passcode Theme** | Replace the Lock Screen passcode key artwork from a ZIP/`.passthm` set or an online theme repository. The new glass keypad editor lets you tap a key, choose its image, and preview it before applying. Original artwork is backed up. |
 | **Dialer Theme** | Replace the Phone dialpad key artwork using the shared glass keypad editor and matching artwork controls. |
@@ -149,14 +297,23 @@ See [the changelog](CHANGELOG.md) for every source change. In the app, open **Se
 | **What’s New** | Read the current release highlights, the full release notes, and earlier releases from **Settings → What’s New**. |
 | **App Source & Updates** | Open the app source details for signing tools, and run manual update checks from **Settings → App Source & Updates**. |
 | **Access & diagnostics** | **Settings → Access** shows the connected method, **Test Access**, and **Sandbox Token**. **Diagnostics** and **Credits & Licenses** live in the same area. |
+| **Samae Native Runtime** | Experimental, opt-in native SpringBoard hooks (MilkyWay, Atria, DuoMirror, DuoLeft on the Duo, Dock5, 2nd and NetHUD) on Samae's single Terminus engine. Starting it releases Samae's Terminus session and keeps Samae's Terminus routes off for the rest of the process. Requires arm64e and iOS 27.0–27.2.1. A bad hook can freeze or restart SpringBoard. |
 | **Session Log** | View diagnostic logs, and run the system-log scan and cleanup controls. |
 | **Reset App Data** | Schedule a local reset when Samae next opens. Choose to keep backups or remove everything; changes already applied to iOS remain in effect. |
 | **Accessibility** | Adds Reduce Transparency and Dynamic Type support across the interface, including adaptive layouts and pickers. |
 
+### Process, daemon & app tools
+
+| Feature | What it does |
+| --- | --- |
+| **Process Viewer** | A userspace process list with search, CPU/memory/thread sorting, a second-snapshot CPU baseline, process-kind filters and per-process live metrics. No kernel memory access; no Force Quit. |
+| **Daemon Manager** | Terminus-only editor for launchd's `disabled.plist`, with a vetted catalog, per-service controls, a first-use warning and an atomic XML writer that preserves owner/mode/protection class. A restart is required. |
+| **App Decrypt** | Terminus-only builder of an unsigned decrypted IPA for an installed App Store app. It decrypts the main app and loaded frameworks through the running app's FairPlay pages; extensions/Watch apps and unloaded frameworks are omitted or fail. Re-sign before installing. |
+
 ## Install
 
-1. Download the IPA from [Releases](https://github.com/Mikasa-san/Samae/releases), or build it with the [Build IPA workflow](#releases), and sideload it with SideStore, AltStore, LiveContainer, or your own signing service. No pairing file is needed.
-2. Launch Samae. It chooses the access route for your iOS version automatically. On iOS 27.0–27.2.1, Terminus starts without a folder and automatically switches to hotd0g/Splork if it fails. On iOS 27.3–27.4 beta 1, hotd0g creates the carrier automatically. If a folder is requested, pick any folder under **On My iPhone**; its contents are never read.
+1. Build this fork from source using the [local build](#local-build) or this fork's [Build IPA workflow](#releases), then sign and sideload it. An IPA from [upstream Releases](https://github.com/Mikasa-san/Samae/releases) does not contain this fork's additions. Keep the arm64e slice for the native runtime. No pairing file is needed.
+2. Launch Samae. It chooses the access route for your iOS version automatically. On iOS 27.0–27.2.1, Terminus starts without a folder and automatically switches to hotd0g/Splork if it fails; on A18/M4 chips, tap **Run Terminus** for a fresh chain. On iOS 27.3–27.4 beta 1, hotd0g creates the carrier automatically. If a folder is requested, pick any folder under **On My iPhone**; its contents are never read.
 3. Open **Settings → Access → Test Access** to confirm which route is active and which system locations Samae can read. Read **Settings → What’s New** for the current release highlights.
 
 > When self-signing, make sure the app’s bundle ID matches your provisioning profile, or use a wildcard profile. A signed `application-identifier` for a different app can make the helper refuse the connection with error 4097.
@@ -167,29 +324,35 @@ Samae picks its access route from the iOS version at launch. All routes are no-j
 
 | iOS version | Access route | Carrier / folder | Notes |
 | --- | --- | --- | --- |
-| **27.0–27.2.1** (24A/24B) | **Terminus, with automatic hotd0g/Splork fallback** | None while Terminus works; automatic carrier on fallback | Terminus runs automatically and issues sandbox tokens for `/` and `/private/var`, giving full file access and covering the MobileGestalt cache. If Terminus fails to open, the same process switches to hotd0g/blobswap file access and Splork’s legacy MobileGestalt cache token. A fresh launch tries Terminus again. |
+| **27.0–27.2.1** (24A/24B) | **Terminus, with automatic hotd0g/Splork fallback** | None while Terminus works; automatic carrier on fallback | Terminus runs automatically on non-A18/M4 devices (A18/M4 require a manual **Run Terminus**) and issues sandbox tokens for `/` and `/private/var`, giving full file access and covering the MobileGestalt cache. If Terminus fails to open, the same process switches to hotd0g/blobswap file access and Splork’s legacy MobileGestalt cache token. |
 | **27.3–27.4 beta 1** | **hotd0g + automatic carrier** | Automatic, no folder picker | A visible file in Samae’s own Documents supplies the FileProvider identifier. Splork and its App Group race are used only for the MobileGestalt cache. |
 | **iOS 26** | **hotd0g/blobswap + Splork** | Automatic when available; folder fallback | Same automatic carrier discovery, with the legacy Splork MobileGestalt cache route. Pick a folder under **On My iPhone** only if automatic setup fails. |
 
-- **Automatic fallback:** A failed Terminus run—whether initialization fails, the kernelcache cannot be used, or the unfinished-attempt limit is reached—latches hotd0g/blobswap and Splork as the process route. File and MobileGestalt code check that effective route instead of retrying Terminus on every operation. **Test Access** is the explicit retry point; if it fails again, the fallback stays active.
-- **Terminus notes:** The first run may need network access to download the exact kernelcache. Sandbox tokens are cached privately per boot; two unfinished attempts disable Terminus until `Documents/.terminus_attempts` is deleted from Files. Terminus provides sandbox file access, **not** uid 0/root, so root-owned paths can still be denied by Unix permissions.
+- **Bundled Terminus:** Terminus includes the applicable fixes and tweaks from upstream Beta 8 (`e0576d6`), on top of the 560-profile integration from Beta 6 (`620b70d`). It carries 560 exact machine/build profiles, with 153 on the default allowlist and 19 more available through **Experimental Terminus**; iOS 27.0–27.2 beta iPhones get file tools only, except iPhone 16 Pro Max (`iPhone17,2`) on 27.2 beta 2 (`24B5089g`), which supports tweaks. The first run downloads and caches the exact kernelcache, recovers KASLR, and then establishes the ANE persistent carrier. A13 targets use the 39-bit Legacy RemoteCall; newer targets use the 42-bit Duo session. Beta 7 contributed the corrected iOS 27 `p_ucred`, A17 `24A446` process anchors, iPhone 18 anchors, pointer-aware list decoding, the no-PAC fallback, Double-Tap Home and iPhone Duo Dock fixes. Beta 8 contributes the Live Tweaks signer sleep and release-retry, FastLockX Lite auto-dismiss, matched call-tone silence, newline-safe Carrier Alias rules, RegionInfo key safety and the iPhone Duo floating-Dock background fix; the iPhone 12 mini and 12 Pro Max are admitted on 24A446. Samae keeps its iOS 26 support. App Decrypt is included as a dedicated Terminus-only tool with its AGPL source and process-backed FairPlay pager path; Process Viewer and Daemon Manager are also included. CarPlay without Siri, Powercuff, FastLockX Lite, Carrier Alias, live-tweaks mode, the source/queue UI and Cylinder are included as dedicated Samae tools. See [Terminus device support](docs/terminus-device-support.md). The device-profile database is in `tools/terminus/device_profiles` and the generated [support matrix](SUPPORT-MATRIX.md).
+- **Automatic fallback:** A failed Terminus run—whether the target is unsupported, the kernelcache is unavailable, initialization fails, or the unfinished-attempt limit is reached—latches hotd0g/blobswap and Splork as the process route. iOS 27.3 and builds without a Terminus target never start the ANE chain. File and MobileGestalt code check that effective route instead of retrying Terminus on every operation. On other supported devices the launch path retries Terminus once automatically before using the fallback. **Test Access** is also an explicit retry path: it clears the unfinished-run guard and, after confirmation on A18/M4, tries Terminus again.
+- **Automatic full access at launch:** Samae starts the route for the current iOS version immediately, then performs the old Test Access setup in the background: open the hotd0g carrier and XPC connection, grant Library, FrontBoard, Caches, SplashBoard, CallServices, app data/bundle containers and shared app groups, and warm the Terminus kernel backend when Terminus is active. System Caches, App Launch Images, App Sounds and Call Recording Tones wait for that setup instead of requiring a manual Test Access press.
+- **Terminus notes:** The first run for a new machine/build may need network access to download the exact kernelcache. Sandbox tokens are cached privately per boot. If two Terminus starts in the same app build do not finish, automatic starts pause until the next app update or an explicit **Test Access** retry; the old manual `Documents/.terminus_attempts` lockout is retired. Terminus provides sandbox file access, **not** uid 0/root, so root-owned paths can still be denied by Unix permissions.
+- **Terminus RemoteCall tools:** While Terminus is the active route, the Tools tab adds Terminus-only **SpringBoard Tweaks** (5 App Dock, Hide Labels, Terminus Remote Tweaks, Terminus Extras, One-Shot Tweaks, Hidden SpringBoard Settings) and **App Tweaks** (Real App Icon, Keyboard Skin, 3 App Bypass, Font Overwrite, Lock Screen Clock Font, SnowBoard Lite). SpringBoard actions use the Duo general session on 42-bit targets (legacy RemoteCall on A13) and close that session immediately after the action; leaving it open holds SpringBoard's main thread and freezes the device. Terminus's Duo worker accepts one session per process, so reopen Samae before running another SpringBoard tweak. Font Overwrite uses the font patcher and kernel-backed file writes, with backups of the original regular and Chinese fonts; 3 App Bypass removes the free-profile xattr and uses the kernel ownership fallback when needed. SnowBoard Lite imports `.theme` ZIPs or folders, applies their IconBundles icons through Samae's icon engine, and honors `HideLabels` from `IconOptions.plist`. Terminus Extras adds SBCustomizer, App Switcher Grid, iPad Dock, Locked App Previews, StatBar, NSBar, NiceBar Lite, Hide Home Bar and JIT Enabler. **One-Shot Tweaks** adds the one-shot switches, Drag Coefficient and Home Layout Extras. Real App Icon batches its changes until one Home Screen refresh; Keyboard Skin and the font tools back up originals before writing. These sections disappear if Terminus falls back to hotd0g/Splork.
+- **Storage-class folders:** `Library/WebClips` (custom icons) is guarded by a sandbox storage class that Terminus root tokens do not open. Samae now declares the WebClips entitlements; when the signed app keeps them, the files are written directly. When they were stripped, Icon Themes uses its Terminus real-app-icon engine instead of the hotd0g helper. You can turn that off to keep WebClips and its helper/carrier requirement. See `docs/webclips-storage-class.md`.
 - **MobileGestalt and the App Group:** On the Splork path, MobileGestalt tools need `com.apple.security.application-groups` with `group.com.hitori.samae` in the signed entitlements and the provisioning profile must grant that group. The App Group-free MobileGestalt write routes tested on iOS 27.3 (legacy class-13 and class-2 container queries, direct LocalStorage `fid`, and the MobileHouseArrest code-signing identity) are patched or denied. If no safe App Group is available, MobileGestalt access stays blocked rather than risking app data. See [the iOS 27.3 App Group test notes](docs/27.3-app-group-test-notes.md).
+- **Faster Splork launches:** On iOS 27.3–27.4 beta 1 the App Group race for the MobileGestalt cache no longer blocks app launch. It warms in the background after the UI appears and is still acquired on demand when a MobileGestalt tool opens.
 - **Siri is no longer required:** iOS 27.3 tests confirmed that the hotd0g connection and the App Group parent grant do not need `com.apple.developer.siri` or the VoiceShortcuts mach-lookup exception. `Samae.entitlements` declares neither. The App Group still is required for the MobileGestalt tools.
 - **Scope:** The Splork token covers the MobileGestalt cache; it does not grant arbitrary raw paths such as `/private/var/mobile/Library`. Those paths still need a signature whose `application-identifier` matches the bundle ID (or a wildcard profile), or the Terminus route. On iOS 27.3+, `Test Access` checks `/Applications` in addition to the protected data paths.
+- **Signing parity:** `Samae.entitlements` includes the upstream Terminus device capability set (`get-task-allow`, `task_for_pid-allow`, `no-container`, `no-sandbox`, `jb.pmap_cs_custom_trust`) alongside Samae's App Group and Terminus/IOKit entitlements. It also declares the status-bar-overrides SystemStatus publisher entitlements for the direct live-domain update; if the signer drops them, Terminus uses SpringBoard's publisher and other routes fall back to a reboot prompt. Private entitlements only take effect when the provisioning profile or signing method permits them; application and team identifiers and keychain groups remain supplied by signing.
 - **LiveContainer:** On iOS 27.0–27.2.1, access comes from Terminus, not Splork. On iOS 27.3+, Splork needs an additional empty, non-active App Group; the active, non-empty, or certificate-holding LiveContainer container is refused. With only one App Group under LiveContainer, MobileGestalt access is blocked on iOS 27.3+ by design. Add a second empty App Group to the entitlements and profile, import a MobileGestalt scope token through **Settings → Sandbox Token**, or install Samae standalone. On iOS 26, LiveContainer’s active App Group is used only for the Caches-only swap.
 
 ## Releases
 
-GitHub Actions builds Samae with **Xcode 27.1** on the `xcode-27` runner. It uses [build-ipa.sh](scripts/build-ipa.sh) with incremental Release compilation, caches DerivedData and the shared Xcode module caches between runs, and ad-hoc signs the widget and app with their entitlements. No Apple Developer certificate is needed for the ad-hoc IPA; a sideloading tool still signs it with your own certificate and profile.
+GitHub Actions builds Samae with **Xcode 27.1** on the `xcode-27` runner. It uses [build-ipa.sh](scripts/build-ipa.sh) with incremental Release compilation, caches DerivedData and the shared Xcode module caches between runs, and ad-hoc signs the widget and app with their entitlements. Device builds target **arm64e**, the same architecture the Terminus core uses. No Apple Developer certificate is needed for the ad-hoc IPA; a sideloading tool still signs it with your own certificate and profile.
 
 1. Open **Actions → Build IPA → Run workflow**.
 2. Pick the branch, tag, or commit to build.
-3. Enter a **Version** such as `3.1.0` (blank uses `project.yml`).
+3. Enter a **Version** such as `3.3.0` (blank uses `project.yml`).
 4. Check **Create or update GitHub Release** to create the `<version>` tag and release for the checked-out commit, generate release notes, and upload `Samae_<version>.ipa`. Leave it unchecked to build only the workflow artifact **Samae-<version>**.
 
-Pushing a version tag such as `3.1.0` or `v3.1.0` does the same automatically and takes the app version from the tag. Manual release runs use the version number as the tag, matching existing releases such as `2.7.1`; `v`-prefixed tags are supported too.
+Pushing a version tag such as `3.3.0` or `v3.3.0` does the same automatically and takes the app version from the tag. Manual release runs use the version number as the tag, matching existing releases such as `2.7.1`; `v`-prefixed tags are supported too.
 
-Builds are available from the repository’s [Actions tab](https://github.com/Mikasa-san/Samae/actions/workflows/build.yml), and published IPAs from [Releases](https://github.com/Mikasa-san/Samae/releases).
+Build artifacts, when available, are in this fork's [Actions tab](https://github.com/elixss/Samae/actions/workflows/build.yml). Only a release published at [this fork's Releases](https://github.com/elixss/Samae/releases) includes these additions; upstream IPAs are separate.
 
 ### Local build
 
@@ -200,6 +363,8 @@ Run the same builder from the repository root:
 ```
 
 This produces **`Samae.ipa`** and reuses **`build/`** as DerivedData, so the first build is cold and later builds only redo what changed. The script ad-hoc signs the embedded widget and the app with their respective entitlements and verifies the result before zipping.
+
+ZIPFoundation stays a remote Swift package pinned to **0.9.21**. The generated project's [WorkspaceSettings.xcsettings](Samae.xcodeproj/project.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings) sets `iOSPackagesShouldBuildARM64e`, which is required so SwiftPM package targets build arm64e alongside the app. Without it, a direct `xcodebuild` builds ZIPFoundation only for arm64 and fails with an incompatible Swift module. `xcodegen generate` preserves this workspace setting; `build-ipa.sh` also passes `ARCHS=arm64e` explicitly.
 
 Useful overrides:
 
@@ -226,7 +391,9 @@ DERIVED_DATA_PATH=/tmp/SamaeDD IPA_PATH=/tmp/Samae.ipa ./scripts/build-ipa.sh
 | The folder picker rejects a folder, or “Set Up Access” keeps appearing | On iOS 27.3+ Samae normally creates its carrier from Documents automatically, so no folder is needed. On iOS 26 or if setup falls back to the picker, choose a folder under **On My iPhone** in Files — not iCloud Drive or a third-party provider. On iOS 27.0–27.2.1, Terminus normally replaces the folder route; if Terminus fails, the automatic hotd0g fallback uses the same carrier setup. |
 | Helper service refuses the connection (4097) / “Could not obtain access” | Check **Settings → Access**. The signed `application-identifier` may not match the bundle ID. Re-sign with a provisioning profile whose App ID matches `com.hitori.samae`, or a wildcard profile. `com.apple.developer.siri` and the VoiceShortcuts mach-lookup exception are no longer required. |
 | MobileGestalt access fails on iOS 27.3+ | The Splork race needs a signed, usable App Group and a matching application-identifier. Check **Settings → Access**. Under LiveContainer, add an empty extra App Group, import a MobileGestalt scope token, or install standalone. |
-| Terminus access fails on iOS 27.0–27.2.1 | Samae automatically switches to hotd0g/Splork when Terminus cannot open. Open **Settings → Access → Test Access** to retry Terminus and see both route results. The first run may need network access for the kernelcache. If two unfinished runs disabled Terminus, delete `Documents/.terminus_attempts` from Files to try again, or keep using the automatic fallback. If the fallback asks for a carrier, pick any folder under **On My iPhone**. Terminus grants file access, not root; Unix permissions still apply to root-owned paths. |
+| Terminus access fails on iOS 27.0–27.2.1 | Samae automatically switches to hotd0g/Splork when Terminus cannot open. On A18/M4, open **Settings → Access → Run Terminus** for a fresh, confirmed run. **Test Access** checks both routes, clears the unfinished-run guard, and prompts before starting an inactive A18/M4 chain. The first run for a new machine/build may need network access for the signed profile. If the fallback asks for a carrier, pick any folder under **On My iPhone**. Terminus grants file access, not root; Unix permissions still apply to root-owned paths. |
+| SpringBoard tweaks fail on an iOS 27 beta | The upstream integration admits iOS 27.0–27.2 beta iPhones for kernel access and file tools only. File access, Font Overwrite, 3 App Bypass and other file-changing tools work; SpringBoard tweaks deliberately report that they are unavailable on beta builds. Exception: iPhone 16 Pro Max (`iPhone17,2`) on 27.2 beta 2 (`24B5089g`) has a runtime-validated RemoteCall target. This does not affect iOS 27.0.1 / `24A446`, where SpringBoard tools use the Duo session. |
+| A Terminus run restarts the iPhone on A18/M4 | This is the known risk of a fresh chain on those chips. Samae never starts one automatically. Open **Settings → Access → Run Terminus** to try again; the confirmation warns first. A finished run's sandbox tokens are reused for the rest of the boot. |
 | A custom icon shows up next to the original | Keep **Auto-hide original** on, then **Refresh SpringBoard** or reboot. Only installed apps are themed. |
 | I want my original icons back | Open **Themes → Icon Themes → Restore All & Original Layout**, or use **Restore icon layout from backup**. |
 | The app is stuck in the wrong language | Go to **Settings → Language**, choose a language, quit Samae, and reopen it. |
@@ -234,46 +401,53 @@ DERIVED_DATA_PATH=/tmp/SamaeDD IPA_PATH=/tmp/Samae.ipa ./scripts/build-ipa.sh
 | A Configuration Profiles switch didn’t change anything | **UserSettings** changes only apply after a full reboot. Use **Restore original** in that editor to undo a change. |
 | A wallpaper preview won’t animate, or the page feels heavy | Turn off **Animate previews** from the **⋯** menu. |
 | Installed Wallpapers is empty or misses an original | Apply or install a wallpaper, then reopen **Wallpapers → Installed Wallpapers** to rescan. Samae selects the newest `versions/<N>` snapshot rather than assuming `versions/0`. |
-| Anything else | [Open an issue on GitHub](https://github.com/Mikasa-san/Samae/issues). |
+| Anything else | [Open an issue on this fork](https://github.com/elixss/Samae/issues). |
 
 ## Support
 
-- **Donate:** [paypal.me/hitoris](https://www.paypal.me/hitoris) — optional and always appreciated.
-- **Report a bug or request a feature:** [GitHub Issues](https://github.com/Mikasa-san/Samae/issues)
-- **Chat and updates:** [Discord](https://discord.gg/RXvDMtuXsD)
+- **Fork bugs and requests:** [elixss/Samae Issues](https://github.com/elixss/Samae/issues)
+- **Original project:** [Mikasa-san/Samae](https://github.com/Mikasa-san/Samae)
 - **Source changes:** [CHANGELOG.md](CHANGELOG.md)
 
 ## Credits
 
-- [huami1314 — Facet (base project)](https://github.com/huami1314/Facet)
+- [huami1314 — Facet (base project)](https://github.com/huami1314/Facet) — base app architecture; the Real App Icon, Keyboard Skin, System Font, Lock Screen Clock Font, icon-color sorting, hidden SpringBoard settings and live clock-seconds work
 - [lostfnm / Simon Münch — hotd0g](https://github.com/lostfnm/hotd0g)
 - Splork — hotd0g fork; unified MobileGestalt cache token/App Group race
 - [huami1314 — GestaltX](https://github.com/huami1314/GestaltX) — unified MobileGestalt token route and capability key mappings
 - [forcequitOS/worse_query](https://github.com/forcequitOS/worse_query) — App Group container query / legacy symlink technique
 - [kolbicz — WQ Files](https://github.com/kolbicz/WQFiles) — LaunchServices container/name lookup and cache-cleaner reference
-- Terminus — 0xjohnny, ecc521, and the Terminus team; ANE kernel read/write, KASLR/patchfinder, and sandbox tokens
+- Terminus — 0xjohnny, ecc521, forcequitOS, and the Terminus team; ANE kernel read/write, KASLR/patchfinder, sandbox tokens, and the SpringBoard RemoteCall demo
 - FilzaJailed27 — Terminus bridge and sandbox-escape reference
 - libgrabkernel2 — Alfie CG (MIT); partial — Dhinak G (MIT), bundled with Terminus
 - [rooootdev — blobswap](https://github.com/rooootdev/blobswap)
 - [rooootdev — NeoSpring](https://github.com/rooootdev/neospring)
+- [rooootdev — Lara](https://github.com/rooootdev/lara) — the App Decrypt idea, 5 App Dock, 3 App Bypass, Font Overwrite, and Hide Labels reference
+- [Ping-2o — lara-f2](https://github.com/Ping-2o/lara-f2) — the SpringBoard clock-format, grid, rotation, debug-overlay and HUD tweak behaviour retained in Samae
+- [Terminus — Revealer-team](https://github.com/Revealer-team/Terminus) — the ANE kernel read/write core, KASLR resolver, sockets, RemoteCall and sealed templates
+- [34306 — jinsb](https://github.com/34306/jinsb) — the GPL-3.0 Terminus store-visibility calibration and iOS 27 beta-build signature fixes, plus the native hook runtime, JavaScript source manager, `source_template` format and MilkyWay, Atria, DuoMirror, Dock5, 2nd and NetHUD tweaks (included with the author's permission; Atria is GPL-3.0)
+- [elixss — DuoLeft](https://github.com/elixss/DuoLeft) — closed-iPhone-Duo left-hand layout and the tested Home Screen page fix, adapted into the opt-in Samae Native Runtime
+- [elixss — CameraTorch](https://github.com/elixss/CameraTorch) — Camera Control Flashlight source, carried through the local Cyanide Terminus port into Samae
+- [kolbicz — Cyanide](https://github.com/kolbicz/Cyanide-terminus) — Terminus integration, exact-build target table, RemoteCall orchestration, sandbox-token path, SBCustomizer, StatBar, NSBar, NiceBar Lite, Locked App Previews, iPad Dock, Hide Home Bar, Process Viewer telemetry, Daemon Manager catalog and App Decrypt
+- [kolbicz — DarkSword-Tweaks](https://github.com/kolbicz/DarkSword-Tweaks) — one-shot App Library, icon fly-in, new-app dots, Dock/page dots, wake/backlight, Double-Tap to Lock, Drag Coefficient and Home Layout Extras
+- [d1y — cyanide-ios](https://github.com/d1y/cyanide-ios) — SBCustomizer, StatBar, NSBar, NiceBar Lite and SnowBoard Lite sources adapted by Cyanide
 - [LinkPass888 — AirBeep](https://github.com/LinkPass888/AirBeep)
+- [ichitaso — Regitela](https://github.com/ichitaso/Regitela) — matched call-recording silence and the RegionInfo-key safety fix
 - [leminlimez — Nugget](https://github.com/leminlimez/Nugget)
+- [vishalvinjapuri — ios-cylinder](https://github.com/vishalvinjapuri/ios-cylinder) — Cylinder integration, effect recorder and Home Screen animation binder
+- [Reed Weichler / Ryan Nair — Cylinder and Cylinder-Reborn](https://github.com/ryannair05/Cylinder-Reborn) and the named effect authors — the 62 MIT-licensed scripted effects and the 9 built-in effects
+- [Lua 5.5.1](https://www.lua.org/) — the vendored MIT-licensed runtime used to bake Cylinder effects
+- `rpetrich` — original Powercuff idea and thermal-simulation behaviour
+- [abooodix0 — SysMetricMeasurement](https://github.com/abooodix0/SysMetricMeasurement) — research behind the Process Viewer’s MetricMeasurement trace and MXM metrics
 
 ## License
 
 Released under the **GNU GPL v3**. See [LICENSE](LICENSE).
 
-## Research build notes
-
-This branch adds device-specific tools on top of upstream 3.0.2. They run only on the exact builds listed.
-
-| Tool | iPhone 17 Pro Max (`iPhone18,2`, `24B156`) | iPhone Duo (`iPhone19,4`, `24B91034`) |
-| --- | --- | --- |
-| **Animation Speed** | Value written and read back ([proof](docs/17pm-speed-proof.md)) | Not available |
-| **Camera Control Flashlight** | See [camera-control-flashlight.md](docs/camera-control-flashlight.md) | See [camera-control-flashlight.md](docs/camera-control-flashlight.md) |
-| **File Browser, App Data Backups, Diagnostics, Native Ringtones** | See the [feature matrix](docs/17pm-feature-matrix.md) | Terminus file access; not tested per tool |
-
-On the 17 Pro Max, mobile-owned files use hotd0g first, so the SpringBoard tools can use the first ANE session after a restart. Both SpringBoard tools share one attempt per boot.
-
-An unimplemented [Focus-picker candidate](docs/camera-control-focus-picker-research.md)
-is documented separately; it has not been activated on a device.
+The Terminus kernel core in `Sources/Access/Terminus/Engine` is GPL-3.0
+with its own notices. The adapted Cyanide and lara-f2 tweak sources under
+`Sources/Access/Terminus` are **AGPL-3.0-only**; any distribution that includes
+them must also comply with the AGPL-3.0. See the upstream repositories for the
+full license texts. The Real App Icon, keyboard-skin, font-patcher, Lock Screen
+clock-font, icon-color-sort, hidden-SpringBoard and live-clock-seconds code is
+**GPL-3.0-only** and is adapted from the referenced upstream projects.

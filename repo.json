@@ -20,6 +20,33 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "3.8.8",
+          "date": "2026-12-31",
+          "localizedDescription": "• JinSB 1.0.14 runtime safety & speed fix for the Samae Native Runtime\n• No freeze when closing inside a hook — if Samae disappears mid-hook, the dead-man source completes the held exception and SpringBoard keeps running; late hook returns are forwarded on to the hooked method's caller\n• Faster injection — the injector lock polls every 3 ms (was 50 ms), reuses the previous stack slot, checks fewer candidate threads, and uses larger hook-selector storage\n• One Terminus engine, unchanged — the 1.0.14 fix is limited to the hook/injector layer; Samae's single engine and native sources stay as they are\n• Experimental: requires arm64e and iOS 27.0–27.2.1; a bad hook can freeze or restart SpringBoard",
+          "downloadURL": "https://github.com/Mikasa-san/Samae/releases/download/3.8.8/Samae_3.8.8.ipa",
+          "size": 17634007,
+          "minOSVersion": "26.0",
+          "maxOSVersion": "27.9"
+        },
+        {
+          "version": "3.1",
+          "date": "2026-12-29",
+          "localizedDescription": "• Block updates with an Apple TV profile — the OTA tool can point MobileAsset at a tvOS seed catalog so iOS finds no update, and all the related keys (MobileAsset audience and server URLs, seed group and program, Feedback Assistant) are now in the Software Updates section\n• New Control Center tool — arrange controls, use presets, and adjust module options, with a live layout preview and the legacy module list\n• Home Screen layout & sorting — sort and preview your Home Screen, now with real app icons and WebClips shown by name and icon instead of folder IDs\n• System Caches — free up space from system cache folders, with re-downloadable/re-indexable folders flagged before you clean\n• WebClips fixes — resolved by title and icon; Icon Themes renews the WebClips grant and retries a denied create; storage-class paths requested from the Terminus helper\n• Everything applies live — every Apply and Restore now refreshes cfprefsd and notifies the owning daemon, so changes take effect without a reboot; UIKit apply refreshes cfprefsd and adds a Refresh SpringBoard button\n• Full localization — every screen and message is now translated across all 14 languages\n• Terminus access engine reworked and expanded with new device support; the in-app update checker was removed\n• Launch Images, the Cloud gallery, and the Morph/Video editors and Vault received fixes and polish",
+          "downloadURL": "https://github.com/Mikasa-san/Samae/releases/download/3.1/Samae_3.1.ipa",
+          "size": 17634007,
+          "minOSVersion": "26.0",
+          "maxOSVersion": "27.9"
+        },
+        {
+          "version": "3.0.4",
+          "date": "2026-12-28",
+          "localizedDescription": "• Italian added — Samae is now fully localized in Italian across the app and the widget (14 languages)\n• Every language back in sync: the status-bar hide toggles and dialer-import strings are now translated in all of them\n• Status bar: new hide toggles for the Wi-Fi, Cellular, Battery, Clock and Personal Hotspot icons\n• Dialer themes now take separate Light and Dark key artwork, detected automatically on import\n• Dialer/Passcode import accepts a .passthm, a ZIP, or a folder of key images\n• Added Software Update settings keys (Coming Soon tip, update UI state, advanced & testing) and a Screen longevity dim interval control under Power\n• UIKit options reorganized into a global section and a per-app section, with 12 new keys\n• New SpringBoard keys: large Home Screen icons, idle-sleep & auto-dim, ringer state, display darkening, App Library in the dock, and more\n• iOS 27.3: 18 Liquid Glass tuning keys, Control Center icon alignment/offset/weight, and lock-screen widget data (experimental)",
+          "downloadURL": "https://github.com/Mikasa-san/Samae/releases/download/3.0.4/Samae_3.0.4.ipa",
+          "size": 17634007,
+          "minOSVersion": "26.0",
+          "maxOSVersion": "27.9"
+        },
+        {
           "version": "3.0.2",
           "date": "2026-12-27",
           "localizedDescription": "• Automatic Terminus fallback: if Terminus fails on iOS 27.0–27.2.1, Samae switches to hotd0g/blobswap file access and Splork's legacy MobileGestalt cache token in the same process\n• File grants, direct I/O, UIKit, MobileGestalt, Settings, and Test Access all follow the active route\n• Test Access retries Terminus, then probes the hotd0g carrier, XPC connection, Splork token, and representative system paths\n• No relaunch or reinstall is needed; a fresh launch tries Terminus again\n• If automatic carrier discovery fails, Settings → Access offers the On My iPhone folder picker\n• Faster builds: incremental Release compilation with a cached DerivedData path in CI, plus ad-hoc signing of the app and widget with their entitlements",
@@ -81,6 +108,36 @@
     }
   ],
   "news": [
+    {
+      "appID": "com.hitori.samae",
+      "title": "Samae 3.8.8 is out ✨",
+      "identifier": "samae-3.8.8",
+      "caption": "Samae 3.8.8 — JinSB 1.0.14 runtime safety and speed fix for the Samae Native Runtime: no SpringBoard freeze when closing inside a hook, faster injection (3 ms lock polling, larger hook storage), and late hook returns forwarded on. Still one Terminus engine, unchanged. Experimental; arm64e and iOS 27.0–27.2.1.",
+      "date": "2026-12-31",
+      "tintColor": "C9A227",
+      "notify": true,
+      "url": "https://github.com/Mikasa-san/Samae/releases/tag/3.8.8"
+    },
+    {
+      "appID": "com.hitori.samae",
+      "title": "Samae 3.1 is out ✨",
+      "identifier": "samae-3.1",
+      "caption": "Samae 3.1 — block OS updates with an Apple TV profile, a new Control Center tool, Home Screen layout sorting with real icons, a System Caches cleaner, and WebClips fixes. Every Apply now takes effect live (cfprefsd refresh), UIKit gets a Refresh SpringBoard button, the whole app is localized in all 14 languages, and the Terminus engine was reworked.",
+      "date": "2026-12-29",
+      "tintColor": "C9A227",
+      "notify": true,
+      "url": "https://github.com/Mikasa-san/Samae/releases/tag/3.1"
+    },
+    {
+      "appID": "com.hitori.samae",
+      "title": "Samae 3.0.4 is out ✨",
+      "identifier": "samae-3.0.4",
+      "caption": "Italian is now a fully supported language (14 total) with every locale back in sync, plus new status-bar hide toggles (Wi-Fi, Cellular, Battery, Clock, Personal Hotspot), Light/Dark dialer themes with flexible import, and new Software Update and Power keys. Plus reorganized UIKit options, new SpringBoard keys, and experimental iOS 27.3 Liquid Glass and Control Center tuning.",
+      "date": "2026-12-28",
+      "tintColor": "C9A227",
+      "notify": true,
+      "url": "https://github.com/Mikasa-san/Samae/releases/tag/3.0.4"
+    },
     {
       "appID": "com.hitori.samae",
       "title": "Samae 3.0.2 is out ✨",

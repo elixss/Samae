@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 //  LaunchImagesView.swift
-//  Lists every installed user app, then shows its launch snapshots and lets
+//  Lists apps that have launch snapshots, then shows its launch snapshots and lets
 //  the user replace one with a photo from their library.
 //
 
@@ -10,12 +10,15 @@ import PhotosUI
 
 struct LaunchImagesView: View {
     @AppStorage(AppThemeStore.key) private var themeID = "default"
+    @EnvironmentObject private var app: AppModel
+    @State private var scanError: String?
     @State private var scanResult: LaunchImagesStore.ScanResult?
     @State private var query = ""
     @State private var scanning = false
     @State private var checked = 0
     @State private var total = 0
     @State private var scanID = UUID()
+    @State private var coverVersion = UUID()
 
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -30,7 +33,7 @@ struct LaunchImagesView: View {
 
     var body: some View {
         List {
-            if scanning || scanResult == nil {
+            if scanning || (scanResult == nil && scanError == nil) {
                 Section {
                     ToolRow(icon: "photo.stack", tint: .pink, title: L("Scanning launch snapshots"),
                             detail: total == 0 ? L("Finding installed apps…")
@@ -43,6 +46,15 @@ struct LaunchImagesView: View {
                     }
                 }
                 .themedCard()
+            } else if let scanError, scanResult == nil {
+                ContentUnavailableView {
+                    Label(L("No launch snapshots found"), systemImage: "photo.on.rectangle")
+                } description: {
+                    Text(scanError)
+                } actions: {
+                    Button(L("Scan Again")) { Task { await reload() } }
+                }
+                .listRowBackground(Color.clear)
             } else if let result = scanResult, result.matches.isEmpty {
                 ContentUnavailableView(
                     L("No launch snapshots found"),
@@ -56,28 +68,16 @@ struct LaunchImagesView: View {
                 ContentUnavailableView.search(text: term)
                     .listRowBackground(Color.clear)
             } else {
-                Section {
-                    ForEach(filtered) { match in
-                        NavigationLink {
-                            LaunchImagesDetailView(app: match.app, slots: match.slots)
-                        } label: {
-                            SamaeAppRow(name: match.app.name, bundleID: match.app.bundleID) {
-                                Text(String(format: L("%d snapshots"), match.slots.count))
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                                    .monospacedDigit()
-                                    .layoutPriority(1)
-                            }
-                        }
-                    }
-                } header: {
-                    Text(L("Apps with snapshots"))
-                } footer: {
-                    if let result = scanResult, result.unavailableCount > 0 {
-                        Text(L("Some app locations could not be checked with the current access."))
-                    }
+                snapshotSection(L("Apps with snapshots"), matches: filtered.filter { !$0.slots.contains(where: \.isSystemSnapshot) })
+                snapshotSection(L("System apps"), matches: filtered.filter { $0.slots.contains(where: \.isSystemSnapshot) })
+                if let result = scanResult, result.unavailableCount > 0 {
+                    Text(L("Some app locations could not be checked with the current access."))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
-                .themedCard()
+                if let scanError {
+                    Text(scanError).font(.footnote).foregroundStyle(.secondary)
+                }
             }
         }
         .navigationTitle(L("App Launch Images"))
@@ -95,15 +95,49 @@ struct LaunchImagesView: View {
         .refreshable { await reload() }
     }
 
+    @ViewBuilder
+    private func snapshotSection(_ title: String, matches: [LaunchImagesStore.Match]) -> some View {
+        if !matches.isEmpty {
+            Section(title) {
+                ForEach(matches) { match in
+                    NavigationLink {
+                        LaunchImagesDetailView(app: match.app, slots: match.slots) {
+                            coverVersion = UUID()
+                        }
+                    } label: {
+                        SamaeAppRow(name: match.app.name, bundleID: match.app.bundleID) {
+                            VStack(spacing: 4) {
+                                if let slot = match.slots.first(where: \.canReplace) ?? match.slots.first {
+                                    LaunchSnapshotThumbnail(slot: slot)
+                                        .id(coverVersion)
+                                }
+                                Text(String(format: L("%d snapshots"), match.slots.count))
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                        }
+                    }
+                }
+            }
+            .themedCard()
+        }
+    }
+
     @MainActor
     private func reload() async {
         guard !scanning else { return }
         scanning = true
+        scanError = nil
         checked = 0
         total = 0
         let id = UUID()
         scanID = id
         defer { scanning = false }
+
+        // Launch snapshots live under SplashBoard and app data containers.
+        // Wait for the launch-time route setup, including its path grants.
+        _ = await app.ensureAccessReady()
 
         let worker = Task.detached(priority: .userInitiated) {
             try LaunchImagesStore.scanInstalled { done, count in
@@ -121,8 +155,12 @@ struct LaunchImagesView: View {
         } onCancel: {
             worker.cancel()
         }
-        if !Task.isCancelled, case .success(let value) = result {
+        guard !Task.isCancelled else { return }
+        switch result {
+        case .success(let value):
             scanResult = value
+            coverVersion = UUID()
+        case .failure(let error): scanError = error.localizedDescription
         }
     }
 }
@@ -133,17 +171,19 @@ struct LaunchImagesDetailView: View {
     let app: LaunchImageApp
     @AppStorage(AppThemeStore.key) private var themeID = "default"
     @State private var slots: [LaunchImageSlot]
+    @State private var thumbnailVersion = UUID()
     @State private var loading = false
     @State private var loadError: String?
-    @State private var pickerItem: PhotosPickerItem?
     @State private var busySlot: String?
     @State private var toast: String?
     @State private var selectedSlot: LaunchImageSlot?
-    @State private var showPhotoPicker = false
     @State private var confirmDeleteAll = false
 
-    init(app: LaunchImageApp, slots: [LaunchImageSlot]) {
+    let onSnapshotsChanged: () -> Void
+
+    init(app: LaunchImageApp, slots: [LaunchImageSlot], onSnapshotsChanged: @escaping () -> Void) {
         self.app = app
+        self.onSnapshotsChanged = onSnapshotsChanged
         _slots = State(initialValue: slots)
     }
 
@@ -170,7 +210,7 @@ struct LaunchImagesDetailView: View {
                 } header: {
                     Text(L("Snapshots"))
                 } footer: {
-                    Text(L("Tap a snapshot to replace it with a photo. Swipe left on a snapshot to delete or restore it. The original is kept."))
+                    Text(L("Tap a snapshot to preview it or choose a replacement. Swipe left to delete or restore it."))
                 }
 
                 Section {
@@ -201,10 +241,10 @@ struct LaunchImagesDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .themedScreenBackground(themeID)
         .refreshable { await reload() }
-        .photosPicker(isPresented: $showPhotoPicker, selection: $pickerItem, matching: .images)
-        .onChange(of: pickerItem) { _, item in
-            guard let item, let slot = selectedSlot else { return }
-            Task { await apply(item: item, to: slot) }
+        .sheet(item: $selectedSlot) { slot in
+            LaunchSnapshotPreview(slot: slot) { photo in
+                try await replace(photo, in: slot)
+            }
         }
         .alert(L("Delete all snapshots"), isPresented: $confirmDeleteAll) {
             Button(L("Cancel"), role: .cancel) { }
@@ -225,49 +265,46 @@ struct LaunchImagesDetailView: View {
     }
 
     @ViewBuilder private func slotRow(_ slot: LaunchImageSlot) -> some View {
-        HStack(spacing: 12) {
-            if let img = LaunchImagesStore.previewImage(for: slot) {
-                Image(uiImage: img)
-                    .resizable().scaledToFill()
-                    .frame(width: 56, height: 56)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
-            } else {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(.quaternary)
-                    .frame(width: 56, height: 56)
-                    .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(slot.fileName).font(.footnote).lineLimit(1).truncationMode(.middle)
-                Text("\(slot.width)×\(slot.height) • \(sizeString(slot.bytes))")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-            if busySlot == slot.id {
-                ProgressView()
-            } else {
-                Button {
-                    selectedSlot = slot
-                    showPhotoPicker = true
-                } label: {
-                    Label(L("Replace"), systemImage: "photo.on.rectangle")
-                        .labelStyle(.iconOnly)
-                        .font(.system(size: 17, weight: .semibold))
-                }
-                .buttonStyle(SamaeActionStyle())
-                .controlSize(.small)
-                .tint(.accentColor)
-                .accessibilityLabel(L("Replace"))
-            }
-        }
-        .padding(.vertical, 4)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            guard busySlot != slot.id else { return }
+        Button {
             selectedSlot = slot
-            showPhotoPicker = true
+        } label: {
+            HStack(spacing: 12) {
+                LaunchSnapshotThumbnail(slot: slot)
+                    .id(thumbnailVersion)
+                VStack(alignment: .leading, spacing: 4) {
+                    if !slot.groupName.isEmpty {
+                        Text(slot.groupName == app.bundleID + " - {DEFAULT GROUP}" ? L("Default") : slot.groupName)
+                            .font(.subheadline.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text(slot.fileName)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                    Text(slot.canReplace ? "\(slot.width)×\(slot.height) · \(sizeString(slot.bytes))" : sizeString(slot.bytes))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if slot.isDownscaled {
+                        Text(L("Downscaled snapshot"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+                if busySlot == slot.id {
+                    ProgressView()
+                } else {
+                    Image(systemName: "chevron.forward")
+                        .foregroundStyle(.tint)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .disabled(busySlot != nil)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
                 Task { await deleteSnapshot(slot) }
@@ -285,39 +322,27 @@ struct LaunchImagesDetailView: View {
         loading = true
         defer { loading = false }
         do {
+            let previous = slots
             let found = try await Task.detached(priority: .userInitiated) {
-                try LaunchImagesStore.slots(for: app)
+                try LaunchImagesStore.slots(for: app, previouslyFound: previous)
             }.value
             slots = found
+            thumbnailVersion = UUID()
             loadError = nil
         } catch {
             loadError = error.localizedDescription
         }
     }
 
-    private func apply(item: PhotosPickerItem, to slot: LaunchImageSlot) async {
-        pickerItem = nil
-        selectedSlot = nil
-        showPhotoPicker = false
+    private func replace(_ photo: Data, in slot: LaunchImageSlot) async throws {
         busySlot = slot.id
         defer { busySlot = nil }
-        do {
-            guard let data = try await item.loadTransferable(type: Data.self),
-                  let image = UIImage(data: data) else {
-                SamaeLog.shared.append("[launch] picker returned no usable image data")
-                showToast(L("Could not read that photo."))
-                return
-            }
-            SamaeLog.shared.append("[launch] picked \(data.count) bytes → \(slot.fileName) \(slot.width)x\(slot.height)")
-            try await Task.detached(priority: .userInitiated) {
-                try LaunchImagesStore.apply(image, to: slot, in: app)
-            }.value
-            showToast(L("Replaced."))
-            await reload()
-        } catch {
-            SamaeLog.shared.append("[launch] apply error: \(error.localizedDescription)")
-            showToast(error.localizedDescription)
-        }
+        let app = app
+        try await Task.detached(priority: .userInitiated) {
+            try LaunchImagesStore.apply(photo, to: slot, in: app)
+        }.value
+        await reload()
+        onSnapshotsChanged()
     }
 
     private func deleteSnapshot(_ slot: LaunchImageSlot) async {
@@ -329,6 +354,7 @@ struct LaunchImagesDetailView: View {
             }.value
             showToast(L("Deleted."))
             await reload()
+            onSnapshotsChanged()
         } catch {
             showToast(error.localizedDescription)
         }
@@ -338,11 +364,13 @@ struct LaunchImagesDetailView: View {
         busySlot = "all"
         defer { busySlot = nil }
         do {
+            let previous = slots
             let n = try await Task.detached(priority: .userInitiated) {
-                try LaunchImagesStore.deleteAll(for: app)
+                try LaunchImagesStore.deleteAll(for: app, previouslyFound: previous)
             }.value
             showToast(String(format: L("Deleted %d snapshots."), n))
             await reload()
+            onSnapshotsChanged()
         } catch {
             showToast(error.localizedDescription)
         }
@@ -357,6 +385,7 @@ struct LaunchImagesDetailView: View {
             }.value
             showToast(L("Restored."))
             await reload()
+            onSnapshotsChanged()
         } catch {
             showToast(error.localizedDescription)
         }
@@ -372,5 +401,143 @@ struct LaunchImagesDetailView: View {
 
     private func sizeString(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+private struct LaunchSnapshotPreview: View {
+    let slot: LaunchImageSlot
+    let replace: (Data) async throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var image: UIImage?
+    @State private var loading = true
+    @State private var replacing = false
+    @State private var errorMessage: String?
+    @State private var replaced = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var revision = UUID()
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: 520, maxHeight: 500)
+                            .clipShape(.rect(cornerRadius: 18))
+                            .accessibilityLabel(Text(L("Launch snapshot")))
+                    } else if loading {
+                        ProgressView(L("Loading…"))
+                            .frame(minHeight: 180)
+                    } else {
+                        ContentUnavailableView(L("Preview unavailable"), systemImage: "photo")
+                    }
+
+                    Text(slot.fileName)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                    if slot.canReplace {
+                        PhotosPicker(selection: $photoItem, matching: .images) {
+                            Label(L("Replace"), systemImage: "photo.on.rectangle")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(SamaeActionStyle(prominent: true))
+                        .disabled(replacing)
+                    }
+                    if replacing {
+                        ProgressView()
+                    } else if let errorMessage {
+                        Text(errorMessage).font(.footnote).foregroundStyle(.red)
+                    } else if replaced {
+                        Label(L("Replaced."), systemImage: "checkmark.circle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.green)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
+            }
+            .samaeScreen()
+            .navigationTitle(L("Preview"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L("Done")) { dismiss() }
+                        .disabled(replacing)
+                }
+            }
+            .task(id: revision) {
+                loading = true
+                let preview = await LaunchSnapshotPreviews.shared.image(for: slot, maximumSize: 1200)
+                if !Task.isCancelled {
+                    image = preview
+                    loading = false
+                }
+            }
+            .onChange(of: photoItem) { _, item in
+                guard let item, !replacing else { return }
+                replacing = true
+                Task { await importPhoto(item) }
+            }
+        }
+        .interactiveDismissDisabled(replacing)
+    }
+
+    @MainActor
+    private func importPhoto(_ item: PhotosPickerItem) async {
+        defer {
+            photoItem = nil
+            replacing = false
+        }
+        errorMessage = nil
+        replaced = false
+        do {
+            guard let photo = try await item.loadTransferable(type: Data.self) else {
+                errorMessage = L("Could not read that photo.")
+                return
+            }
+            try await replace(photo)
+            replaced = true
+            revision = UUID()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private actor LaunchSnapshotPreviews {
+    static let shared = LaunchSnapshotPreviews()
+
+    func image(for slot: LaunchImageSlot, maximumSize: Int = 280) -> UIImage? {
+        LaunchImagesStore.previewImage(for: slot, maximumSize: maximumSize)
+    }
+}
+
+private struct LaunchSnapshotThumbnail: View {
+    let slot: LaunchImageSlot
+    @State private var image: UIImage?
+    @Environment(\.samaeInterfaceSize) private var interfaceSize
+
+    var body: some View {
+        let size = interfaceSize.points(56)
+        RoundedRectangle(cornerRadius: 8)
+            .fill(.quaternary)
+            .frame(width: size, height: size)
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "photo").foregroundStyle(.secondary)
+                }
+            }
+            .clipShape(.rect(cornerRadius: 8))
+            .accessibilityHidden(true)
+            .task(id: slot) {
+                let preview = await LaunchSnapshotPreviews.shared.image(for: slot)
+                if !Task.isCancelled { image = preview }
+            }
     }
 }

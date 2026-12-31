@@ -10,7 +10,7 @@ import Foundation
 import Darwin
 
 /// Which container family a cache belongs to.
-enum CacheKind: String, CaseIterable {
+enum CacheKind: String, CaseIterable, Sendable {
     case appData, appGroups, extensions
 
     var title: String {
@@ -35,19 +35,34 @@ enum CacheKind: String, CaseIterable {
     }
 }
 
-struct AppCacheItem: Identifiable {
+struct AppCacheFolder: Identifiable, Sendable {
+    let path: String
+    let bytes: Int64?
+    var id: String { path }
+    var title: String { path.hasSuffix("/tmp") ? L("Temporary Files") : L("Cache Files") }
+}
+
+struct AppCacheItem: Identifiable, Sendable {
     let kind: CacheKind
     let bundleID: String
     let displayName: String
     let container: String
-    let bytes: Int64
+    var folders: [AppCacheFolder]
+    var bytes: Int64 { folders.reduce(0) { $0 + ($1.bytes ?? 0) } }
     var id: String { container }
+}
+
+struct SystemCacheItem: Identifiable, Sendable {
+    let name: String
+    let path: String
+    let bytes: Int64
+    let safe: Bool
+    var id: String { path }
 }
 
 enum CleanerStore {
     static let logsPath = "/private/var/mobile/Library/Logs"
     private static let fm = FileManager.default
-    private static let minReported: Int64 = 64 * 1024   // skip tiny caches, like WQCache
 
     // MARK: - Sizing
 
@@ -180,8 +195,13 @@ enum CleanerStore {
         return String(spaced.prefix(1)).uppercased() + String(spaced.dropFirst())
     }
 
-    static func scanAppCaches(progress: (Int, Int) -> Void = { _, _ in },
-                              log: (String) -> Void = { SamaeLog.shared.append("[cleaner] " + $0) }) -> [AppCacheItem] {
+    struct AppCacheScan: Sendable {
+        let items: [AppCacheItem]
+        let unreadableCount: Int
+    }
+
+    static func scanAppCaches(progress: (Int, Int) -> Void,
+                              log: (String) -> Void = { SamaeLog.shared.append("[cleaner] " + $0) }) throws -> AppCacheScan {
         let lsNames = AppCatalog.nameByBundleID()
         let lsContainers = AppCatalog.containerBundleIDs()
         let known = Set(IconThemeStore.displayNameMap().keys).union(lsNames.keys)
@@ -195,10 +215,13 @@ enum CleanerStore {
         // Pre-list every container first so the total is known up front and the
         // caller can show a determinate progress bar.
         var plan: [(kind: CacheKind, uuid: String)] = []
+        var unreadable = 0
         for kind in CacheKind.allCases {
             try? Hotd0g.grant(kind.root)
             guard let uuids = try? fm.contentsOfDirectory(atPath: kind.root) else {
-                log("\(kind.rawValue): could not list \(kind.root)"); continue
+                unreadable += 1
+                log("\(kind.rawValue): could not list \(kind.root)")
+                continue
             }
             log("\(kind.rawValue): \(uuids.count) containers")
             for uuid in uuids { plan.append((kind, uuid)) }
@@ -208,40 +231,31 @@ enum CleanerStore {
         progress(done, total)
 
         let ownHome = normalizedContainerPath(NSHomeDirectory())
-        let ownGroup = Hotd0g.appGroupRoot.map(normalizedContainerPath)
         var items: [AppCacheItem] = []
         for entry in plan {
+            try Task.checkCancellation()
             let kind = entry.kind
             let container = kind.root + "/" + entry.uuid
             try? Hotd0g.grant(container)   // one grant covers the subtree
             let normalized = normalizedContainerPath(container)
-            if normalized == ownHome || (ownGroup != nil && normalized == ownGroup!) {
-                log("\(kind.rawValue): skipping own container \(entry.uuid)")
+            defer {
                 done += 1
                 progress(done, total)
-                continue
             }
-            // WQ Files refuses containers that are symlinks or have unsafe
-            // ancestry. At least never follow a symlinked container root.
-            var containerStat = stat()
-            if lstat(container, &containerStat) != 0 || (containerStat.st_mode & S_IFMT) != S_IFDIR {
-                log("\(kind.rawValue): skipping non-directory container \(entry.uuid)")
-                done += 1
-                progress(done, total)
-                continue
+            guard normalized != ownHome, isCleanableContainer(container, kind: kind) else { continue }
+            let folders = try kind.targets(container).map { path in
+                try appCacheFolder(at: path, container: container)
             }
-            let bytes = kind.targets(container).reduce(0) { $0 + directorySize($1) }
-            done += 1
-            progress(done, total)
-            guard bytes >= minReported else { continue }
+            if folders.contains(where: { $0.bytes == nil }) { unreadable += 1 }
+            guard folders.contains(where: { ($0.bytes ?? 0) > 0 }) else { continue }
             let rawID = bundleID(forContainer: container, known: known, lsContainers: lsContainers)
                 ?? lsContainers[normalized]
             let name = resolveName(rawID: rawID, uuid: entry.uuid, kind: kind, lsNames: lsNames)
             items.append(AppCacheItem(kind: kind, bundleID: rawID ?? entry.uuid,
-                                      displayName: name, container: container, bytes: bytes))
+                                      displayName: name, container: container, folders: folders))
         }
-        log("found \(items.count) item(s) with cache ≥ 64 KB")
-        return items.sorted { $0.bytes > $1.bytes }
+        log("found \(items.count) nonempty app cache locations")
+        return AppCacheScan(items: sortAppCaches(items), unreadableCount: unreadable)
     }
 
     static func logsSize() -> Int64 {
@@ -251,14 +265,81 @@ enum CleanerStore {
 
     // MARK: - Cleaning
 
-    /// Empties one app's cache/tmp. Returns bytes freed (its measured size).
-    @discardableResult
-    static func cleanAppCache(_ item: AppCacheItem) -> Int64 {
+    struct AppCacheCleanup: Sendable {
+        let updated: AppCacheItem?
+        let removedBytes: Int64
+        let incomplete: Bool
+    }
+
+    /// Clears measured cache folders only and reports the size difference.
+    static func cleanAppCache(_ item: AppCacheItem) -> AppCacheCleanup {
         try? Hotd0g.grant(item.container)
-        let targets = item.kind.targets(item.container)
-        let before = targets.reduce(0) { $0 + directorySize($1) }
-        for target in targets { purgeContents(target) }
-        return before
+        guard isCleanableContainer(item.container, kind: item.kind) else {
+            return AppCacheCleanup(updated: item, removedBytes: 0, incomplete: true)
+        }
+
+        var updated = item
+        var removed: Int64 = 0
+        var incomplete = false
+        updated.folders = item.kind.targets(item.container).map { path in
+            let previous = item.folders.first { $0.path == path }
+            guard let before = try? appCacheFolder(at: path, container: item.container),
+                  let bytesBefore = before.bytes else {
+                incomplete = true
+                return previous ?? AppCacheFolder(path: path, bytes: nil)
+            }
+            guard bytesBefore > 0 else { return before }
+            purgeContents(path)
+            guard let after = try? appCacheFolder(at: path, container: item.container),
+                  let bytesAfter = after.bytes else {
+                incomplete = true
+                return before
+            }
+            if bytesAfter > 0 || ((try? fm.contentsOfDirectory(atPath: path))?.isEmpty == false) {
+                incomplete = true
+            }
+            removed += max(0, bytesBefore - bytesAfter)
+            return after
+        }
+        return AppCacheCleanup(updated: incomplete || updated.bytes > 0 ? updated : nil,
+                               removedBytes: removed, incomplete: incomplete)
+    }
+
+    static func sortAppCaches(_ items: [AppCacheItem]) -> [AppCacheItem] {
+        items.sorted {
+            if $0.bytes != $1.bytes { return $0.bytes > $1.bytes }
+            return $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+        }
+    }
+
+    private static func isCleanableContainer(_ path: String, kind: CacheKind) -> Bool {
+        let normalized = normalizedContainerPath(path)
+        let url = URL(fileURLWithPath: normalized)
+        return normalized != normalizedContainerPath(NSHomeDirectory()) &&
+            normalized != Hotd0g.appGroupRoot.map(normalizedContainerPath) &&
+            url.deletingLastPathComponent().path == kind.root &&
+            isCacheDirectory(normalized) &&
+            normalizedContainerPath(url.resolvingSymlinksInPath().path) == normalized
+    }
+
+    private static func appCacheFolder(at path: String, container: String) throws -> AppCacheFolder {
+        var info = stat()
+        if lstat(path, &info) != 0 {
+            return AppCacheFolder(path: path, bytes: errno == ENOENT ? 0 : nil)
+        }
+        let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        guard (info.st_mode & S_IFMT) == S_IFDIR,
+              normalizedContainerPath(resolved) == normalizedContainerPath(path),
+              normalizedContainerPath(path).hasPrefix(normalizedContainerPath(container) + "/") else {
+            return AppCacheFolder(path: path, bytes: nil)
+        }
+        do {
+            return AppCacheFolder(path: path, bytes: try measureCacheFolder(path))
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            return AppCacheFolder(path: path, bytes: nil)
+        }
     }
 
     /// Empties the system Logs folder. Returns bytes freed.
@@ -268,6 +349,109 @@ enum CleanerStore {
         let before = directorySize(logsPath)
         purgeContents(logsPath)
         return before
+    }
+
+    // MARK: - System caches
+
+    static let systemCachesRoot = "/private/var/mobile/Library/Caches"
+
+    /// Top-level cache folders that re-download or re-index after cleaning, so
+    /// they are listed but not selected by default.
+    static let systemCacheCaution: Set<String> = [
+        "CloudKit", "com.apple.Spotlight", "PassKit", "GameKit",
+        "com.apple.assetsd", "Backup",
+    ]
+
+    struct SystemCacheScan: Sendable {
+        let items: [SystemCacheItem]
+        let unreadableCount: Int
+    }
+
+    struct SystemCacheCleanup: Sendable {
+        let removedBytes: Int64
+        let remaining: SystemCacheItem?
+        let fullyCleared: Bool
+    }
+
+    /// Measures nonempty cache folders. Files at the root are outside the folder cleanup.
+    static func scanSystemCaches(progress: (Int, Int, String?) -> Void) throws -> SystemCacheScan {
+        try? Hotd0g.grant(systemCachesRoot)
+        let names = try fm.contentsOfDirectory(atPath: systemCachesRoot).sorted()
+        let folders = names.filter { isCacheDirectory(systemCachesRoot + "/" + $0) }
+        progress(0, folders.count, nil)
+        var items: [SystemCacheItem] = []
+        var unreadable = 0
+        for (index, name) in folders.enumerated() {
+            try Task.checkCancellation()
+            progress(index, folders.count, name)
+            let path = systemCachesRoot + "/" + name
+            try? Hotd0g.grant(path)
+            do {
+                let bytes = try measureCacheFolder(path)
+                if bytes > 0 {
+                    items.append(SystemCacheItem(name: name, path: path, bytes: bytes,
+                                                 safe: !systemCacheCaution.contains(name)))
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                unreadable += 1
+            }
+        }
+        progress(folders.count, folders.count, nil)
+        return SystemCacheScan(items: items.sorted {
+            if $0.bytes != $1.bytes { return $0.bytes > $1.bytes }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }, unreadableCount: unreadable)
+    }
+
+    /// Rechecks the folder after clearing it so partially cleared items remain visible.
+    static func cleanSystemCache(_ item: SystemCacheItem) throws -> SystemCacheCleanup {
+        guard !item.name.contains("/"), item.name != ".", item.name != "..",
+              item.path == systemCachesRoot + "/" + item.name, isCacheDirectory(item.path) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        try? Hotd0g.grant(item.path)
+        let before = try measureCacheFolder(item.path)
+        purgeContents(item.path)
+        let after = try measureCacheFolder(item.path)
+        let empty = try fm.contentsOfDirectory(atPath: item.path).isEmpty
+        let remaining = empty ? nil : SystemCacheItem(name: item.name, path: item.path, bytes: after, safe: item.safe)
+        return SystemCacheCleanup(removedBytes: max(0, before - after), remaining: remaining, fullyCleared: empty)
+    }
+
+    private static func isCacheDirectory(_ path: String) -> Bool {
+        var info = stat()
+        return lstat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR
+    }
+
+    private static func measureCacheFolder(_ path: String) throws -> Int64 {
+        guard isCacheDirectory(path) else { throw CocoaError(.fileNoSuchFile) }
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
+        var readError: Error?
+        guard let walker = fm.enumerator(
+            at: URL(fileURLWithPath: path, isDirectory: true),
+            includingPropertiesForKeys: Array(keys),
+            errorHandler: { _, error in
+                readError = error
+                return false
+            }
+        ) else {
+            throw CocoaError(.fileReadUnknown)
+        }
+
+        var bytes: Int64 = 0
+        for case let file as URL in walker {
+            try Task.checkCancellation()
+            let values = try file.resourceValues(forKeys: keys)
+            if values.isSymbolicLink == true {
+                walker.skipDescendants()
+            } else if values.isRegularFile == true, let size = values.fileSize {
+                bytes += Int64(size)
+            }
+        }
+        if let readError { throw readError }
+        return bytes
     }
 
     // MARK: - Deletion helpers

@@ -90,7 +90,7 @@ struct PosterTool: View {
                 } else {
                     ForEach(imports.files, id: \.self) { url in
                         Label {
-                            Text(url.deletingPathExtension().lastPathComponent).lineLimit(1)
+                            Text(url.deletingPathExtension().lastPathComponent).fixedSize(horizontal: false, vertical: true)
                         } icon: {
                             Image(systemName: "doc.richtext").foregroundStyle(.secondary)
                         }
@@ -301,7 +301,12 @@ struct TendiesBrowser: View {
 
     private var category: WallpaperCategory { WallpaperCategory(rawValue: categoryRaw) ?? .all }
     private var sort: WallpaperSort { WallpaperSort(rawValue: sortRaw) ?? .featured }
-    private let columns = [GridItem(.adaptive(minimum: 150, maximum: 230), spacing: 14)]
+    @Environment(\.samaeInterfaceSize) private var interfaceSize
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var columns: [GridItem] {
+        interfaceSize.tileColumns(minimum: 150, spacing: 14, textSize: typeSize)
+    }
 
     var body: some View {
         NavigationStack {
@@ -400,7 +405,7 @@ struct TendiesBrowser: View {
                             Text(verbatim: "\(c.title) (\(vm.count(c)))").tag(c.rawValue)
                         }
                     }
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.menu)
 
                     HStack {
                         Text(String(format: L("%d wallpapers"), total))
@@ -480,7 +485,7 @@ struct TendiesBrowser: View {
                         if wallpaper.isContestEntry, let contest = wallpaper.contest {
                             Text(contest)
                                 .font(.caption2.weight(.bold))
-                                .lineLimit(1)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
                                 .background(.ultraThinMaterial, in: Capsule())
@@ -496,11 +501,11 @@ struct TendiesBrowser: View {
                     Text(wallpaper.name)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(subtitle(for: wallpaper))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 2)
             }

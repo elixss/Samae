@@ -11,6 +11,8 @@ import SwiftUI
 import UIKit
 
 struct CloudGalleryView: View {
+    @Environment(\.samaeInterfaceSize) private var interfaceSize
+    @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage(AppThemeStore.key) private var themeID = "default"
     @ObservedObject private var localization = SamaeLocalization.shared
     @ObservedObject private var manager = CloudGalleryManager.shared
@@ -30,10 +32,9 @@ struct CloudGalleryView: View {
     @State private var showAlert = false
     @State private var showApplyActions = false
 
-    private let gridColumns = [
-        GridItem(.flexible(), spacing: 14),
-        GridItem(.flexible(), spacing: 14)
-    ]
+    private var gridColumns: [GridItem] {
+        interfaceSize.tileColumns(minimum: 150, spacing: 14, textSize: textSize)
+    }
 
     private var filteredOfficialPacks: [CloudWallpaperPack] {
         let base: [CloudWallpaperPack]
@@ -229,11 +230,11 @@ struct CloudGalleryView: View {
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: channel.iconName)
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.caption.weight(.semibold))
                             Text(channel.localizedTitle)
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.footnote.weight(.semibold))
                             Text(countText)
-                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .font(.caption2.monospaced().weight(.bold))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(
@@ -320,7 +321,7 @@ struct CloudGalleryView: View {
                                     Text(cat.localizedTitle)
                                         .font(.caption.weight(.semibold))
                                     Text("\(count)")
-                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                        .font(.caption2.monospaced().weight(.bold))
                                         .padding(.horizontal, 5)
                                         .padding(.vertical, 1.5)
                                         .background(
@@ -400,7 +401,7 @@ struct CloudGalleryView: View {
 
                     HStack(spacing: 4) {
                         Label(pack.localizedBadge, systemImage: "play.fill")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.caption2.weight(.bold))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 4)
                             .background(.ultraThinMaterial, in: Capsule())
@@ -408,13 +409,13 @@ struct CloudGalleryView: View {
 
                         if pack.category == "duo" {
                             Image(systemName: "book.pages.fill")
-                                .font(.system(size: 10, weight: .bold))
+                                .font(.caption2.weight(.bold))
                                 .padding(5)
                                 .background(.ultraThinMaterial, in: Circle())
                                 .foregroundStyle(.white)
                         } else if pack.supportsClockDepth == true {
                             Image(systemName: "clock.badge.checkmark.fill")
-                                .font(.system(size: 10, weight: .bold))
+                                .font(.caption2.weight(.bold))
                                 .padding(5)
                                 .background(.ultraThinMaterial, in: Circle())
                                 .foregroundStyle(.white)
@@ -422,7 +423,7 @@ struct CloudGalleryView: View {
                         Spacer()
                         if vaultItem != nil {
                             Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.subheadline.weight(.bold))
                                 .foregroundStyle(.green)
                                 .background(Circle().fill(.white))
                         }
@@ -434,29 +435,28 @@ struct CloudGalleryView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(pack.localizedTitle)
-                    .font(.system(size: 14, weight: .bold))
-                    .lineLimit(1)
+                    .font(.subheadline.weight(.bold))
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(pack.localizedSubtitle)
-                    .font(.system(size: 11))
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .frame(minHeight: 30, alignment: .topLeading)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 6) {
                     Text(pack.formattedSize)
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .font(.caption2.monospaced().weight(.semibold))
                         .foregroundStyle(.secondary)
                     if pack.category == "duo" {
                         Text("· Duo Dual")
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(pack.accentColor)
                     } else if let fps = pack.fps {
                         Text("· \(fps) FPS")
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(pack.accentColor)
                     } else if pack.supportsClockDepth == true {
                         Text("· Depth")
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(pack.accentColor)
                     }
                 }
@@ -470,7 +470,7 @@ struct CloudGalleryView: View {
                         applyVaultItem(existing)
                     } label: {
                         Text(L("Apply"))
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.caption.weight(.bold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
                             .samaeActionSurface(10, prominent: true)
@@ -481,7 +481,7 @@ struct CloudGalleryView: View {
                         inspectItem = existing
                     } label: {
                         Image(systemName: "doc.text.magnifyingglass")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.caption.weight(.semibold))
                             .padding(8)
                             .samaePanel(10)
                     }
@@ -493,7 +493,7 @@ struct CloudGalleryView: View {
                         downloadPack(pack, applyImmediately: true)
                     } label: {
                         Text(L("Get & Apply"))
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.caption.weight(.bold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
                             .samaeActionSurface(10, prominent: true)
@@ -505,7 +505,7 @@ struct CloudGalleryView: View {
                         downloadPack(pack, applyImmediately: false)
                     } label: {
                         Image(systemName: "tray.and.arrow.down.fill")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.caption.weight(.semibold))
                             .padding(8)
                             .samaePanel(10)
                     }
@@ -594,7 +594,7 @@ struct CloudGalleryView: View {
                         }
                         if pack.isContest {
                             Image(systemName: "trophy.fill")
-                                .font(.system(size: 10, weight: .bold))
+                                .font(.caption2.weight(.bold))
                                 .padding(5)
                                 .background(Color.orange.opacity(0.85), in: Circle())
                                 .foregroundStyle(.white)
@@ -602,7 +602,7 @@ struct CloudGalleryView: View {
                         Spacer()
                         if vaultItem != nil {
                             Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.subheadline.weight(.bold))
                                 .foregroundStyle(.green)
                                 .background(Circle().fill(.white))
                         }
@@ -614,25 +614,24 @@ struct CloudGalleryView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(pack.name)
-                    .font(.system(size: 14, weight: .bold))
-                    .lineLimit(1)
+                    .font(.subheadline.weight(.bold))
+                    .fixedSize(horizontal: false, vertical: true)
 
                 Text(pack.description.isEmpty ? pack.displayAuthor : pack.description)
-                    .font(.system(size: 11))
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .frame(minHeight: 30, alignment: .topLeading)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 4) {
                     Text(pack.displayAuthor)
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let date = pack.dateString, !date.isEmpty {
                         Text("· \(date)")
-                            .font(.system(size: 10, design: .monospaced))
+                            .font(.caption2.monospaced())
                             .foregroundStyle(.tertiary)
-                            .lineLimit(1)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -645,7 +644,7 @@ struct CloudGalleryView: View {
                         applyVaultItem(existing)
                     } label: {
                         Text(L("Apply"))
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.caption.weight(.bold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
                             .samaeActionSurface(10, prominent: true)
@@ -656,7 +655,7 @@ struct CloudGalleryView: View {
                         inspectItem = existing
                     } label: {
                         Image(systemName: "doc.text.magnifyingglass")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.caption.weight(.semibold))
                             .padding(8)
                             .samaePanel(10)
                     }
@@ -668,7 +667,7 @@ struct CloudGalleryView: View {
                         downloadCommunityPack(pack, applyImmediately: true)
                     } label: {
                         Text(L("Get & Apply"))
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.caption.weight(.bold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
                             .samaeActionSurface(10, prominent: true)
@@ -680,7 +679,7 @@ struct CloudGalleryView: View {
                         downloadCommunityPack(pack, applyImmediately: false)
                     } label: {
                         Image(systemName: "tray.and.arrow.down.fill")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.caption.weight(.semibold))
                             .padding(8)
                             .samaePanel(10)
                     }
@@ -699,7 +698,7 @@ struct CloudGalleryView: View {
                 ProgressView(value: progress)
                     .tint(tint)
                 Text(L("Downloading \(Int(progress * 100))%"))
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
             Button {
@@ -924,7 +923,7 @@ struct CloudGalleryView: View {
                             Text(L("Package: \(pack.fileRelativeOrAbsoluteURL)"))
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(.secondary)
-                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)

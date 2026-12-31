@@ -77,9 +77,17 @@ struct IconBatchView: View {
                     if reading {
                         ProgressView()
                     }
-                    Toggle(L("Auto-hide original app & replace in place"), isOn: $hideOriginal)
+                    Toggle(model.usesTerminusRealIcons
+                            ? L("Replace each app’s real icon through Terminus")
+                            : L("Auto-hide original app & replace in place"),
+                           isOn: model.usesTerminusRealIcons ? .constant(true) : $hideOriginal)
+                        .disabled(model.usesTerminusRealIcons)
                 } footer: {
-                    Text(L("Pick an online theme, a theme folder (files named by Bundle ID such as com.apple.Maps-large.png), or individual PNGs. Review titles before applying."))
+                    if model.usesTerminusRealIcons {
+                        Text(L("Terminus replaces each app’s actual icon. WebClips and the hotd0g helper are not used. Apps without an Assets.car cannot be themed in this mode."))
+                    } else {
+                        Text(L("Pick an online theme, a theme folder (files named by Bundle ID such as com.apple.Maps-large.png), or individual PNGs. Review titles before applying."))
+                    }
                 }
                 .themedCard()
                 if let failure {

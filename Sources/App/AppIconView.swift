@@ -98,9 +98,91 @@ enum IconStore {
         return nil
     }
 
+    // MARK: - Bundle icons (broad file access only)
+
+    private static let bundleLock = NSLock()
+    private static var bundleDirs: [String: String]?
+
+    /// Whether Samae currently has broad file access — the Terminus route on
+    /// iOS 27.0–27.2.1, a broad imported token, or an unsandboxed build. Only
+    /// then are other apps' bundles under /var/containers readable.
+    private static var canReadBundles: Bool {
+        SamaeTerminusAccess.isActive || Hotd0g.hasBroadToken
+    }
+
+    private static func bundleDirMap() -> [String: String] {
+        bundleLock.lock(); defer { bundleLock.unlock() }
+        if let map = bundleDirs { return map }
+        var map: [String: String] = [:]
+        let fm = FileManager.default
+        func scan(_ appDir: String) {
+            let infoPath = appDir + "/Info.plist"
+            try? Hotd0g.grant(appDir)
+            let data = ((try? Hotd0g.readOptional(infoPath)) ?? nil) ?? (try? Data(contentsOf: URL(fileURLWithPath: infoPath)))
+            guard let data,
+                  let info = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+                  let bid = info["CFBundleIdentifier"] as? String, map[bid] == nil
+            else { return }
+            map[bid] = appDir
+        }
+        for root in ["/Applications", "/private/var/containers/Bundle/Application"] {
+            try? Hotd0g.grant(root)
+            guard let entries = try? fm.contentsOfDirectory(atPath: root) else { continue }
+            for entry in entries {
+                let base = root + "/" + entry
+                if entry.hasSuffix(".app") { scan(base); continue }
+                try? Hotd0g.grant(base)
+                if let inner = try? fm.contentsOfDirectory(atPath: base) {
+                    for i in inner where i.hasSuffix(".app") { scan(base + "/" + i) }
+                }
+            }
+        }
+        bundleDirs = map
+        return map
+    }
+
+    /// The real on-device icon PNG straight from an app's bundle. Covers
+    /// sideloaded apps that are not on the App Store. Broad access only.
+    private static func bundleIcon(for id: String) -> UIImage? {
+        guard canReadBundles, id.contains("."), let dir = bundleDirMap()[id] else { return nil }
+        let infoPath = dir + "/Info.plist"
+        try? Hotd0g.grant(dir)
+        let data = ((try? Hotd0g.readOptional(infoPath)) ?? nil) ?? (try? Data(contentsOf: URL(fileURLWithPath: infoPath)))
+        guard let data,
+              let info = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any]
+        else { return nil }
+        var bases: [String] = []
+        for key in ["CFBundleIcons", "CFBundleIcons~ipad"] {
+            if let icons = info[key] as? [String: Any],
+               let primary = icons["CFBundlePrimaryIcon"] as? [String: Any],
+               let files = primary["CFBundleIconFiles"] as? [String] { bases += files }
+        }
+        if let files = info["CFBundleIconFiles"] as? [String] { bases += files }
+        if let file = info["CFBundleIconFile"] as? String { bases.append(file) }
+        var candidates: [String] = []
+        for base in bases {
+            if base.hasSuffix(".png") { candidates.append(base) }
+            for suffix in ["@3x.png", "@2x.png", ".png", "@2x~ipad.png", "~ipad.png"] { candidates.append(base + suffix) }
+        }
+        for base in ["AppIcon60x60", "AppIcon", "Icon-60", "Icon"] {
+            for suffix in ["@3x.png", "@2x.png", ".png"] { candidates.append(base + suffix) }
+        }
+        var seen = Set<String>()
+        let fm = FileManager.default
+        for name in candidates where seen.insert(name).inserted {
+            let path = dir + "/" + name
+            let bytes = ((try? Hotd0g.readOptional(path)) ?? nil) ?? fm.contents(atPath: path)
+            if let bytes, let img = UIImage(data: bytes) { save(img, for: id); return img }
+        }
+        return nil
+    }
+
     static func icon(for id: String) async -> UIImage? {
         guard id.contains(".") else { return nil }
         if let hit = cached(id) { return hit }
+        if canReadBundles, let image = await Task.detached(priority: .utility, operation: { bundleIcon(for: id) }).value {
+            return image
+        }
         let ids = candidates(for: id)
         let preferLocal = id.hasPrefix("group.") || id.hasPrefix("systemgroup.")
             || (ids.first?.hasPrefix("com.apple.") ?? false)
@@ -172,8 +254,10 @@ struct AppIconView: View {
     let bundleID: String
     let name: String
     var size: CGFloat = 36
+    var scalesWithInterface = true
 
     @State private var image: UIImage?
+    @Environment(\.samaeInterfaceSize) private var interfaceSize
 
     private var letter: String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -187,7 +271,8 @@ struct AppIconView: View {
         return palette[Int(hash.magnitude % UInt(palette.count))]
     }
 
-    private var corner: CGFloat { size * 0.225 }
+    private var iconSize: CGFloat { scalesWithInterface ? interfaceSize.points(size) : size }
+    private var corner: CGFloat { iconSize * 0.225 }
 
     var body: some View {
         Group {
@@ -198,12 +283,12 @@ struct AppIconView: View {
                     .fill(tint.gradient)
                     .overlay(
                         Text(letter)
-                            .font(.system(size: size * 0.46, weight: .semibold, design: .rounded))
+                            .font(.system(size: iconSize * 0.46, weight: .semibold, design: .rounded))
                             .foregroundStyle(.white)
                     )
             }
         }
-        .frame(width: size, height: size)
+        .frame(width: iconSize, height: iconSize)
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: corner, style: .continuous)
@@ -218,7 +303,7 @@ struct AppIconView: View {
 }
 
 struct SamaeAppRow<Icon: View, Accessory: View>: View {
-    static var iconSize: CGFloat { 46 }
+    static var iconSize: CGFloat { 42 }
 
     let name: String
     let detail: String
@@ -226,26 +311,29 @@ struct SamaeAppRow<Icon: View, Accessory: View>: View {
     @ViewBuilder var accessory: () -> Accessory
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.samaeInterfaceSize) private var interfaceSize
 
     var body: some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(spacing: interfaceSize.points(12)))
         layout {
-            HStack(spacing: 12) {
+            HStack(spacing: interfaceSize.points(12)) {
                 icon().accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(name).font(.headline).foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
                     if !detail.isEmpty {
                         Text(detail).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             accessory()
         }
-        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, minHeight: max(44, interfaceSize.points(52)), alignment: .leading)
+        .padding(.vertical, interfaceSize.points(4))
         .contentShape(Rectangle())
     }
 }

@@ -1,5 +1,9 @@
 # iPhone 17 Pro Max: UI feature acceptance matrix
 
+> Historical inventory for the pre-3.8.8 research branch. Several Cyanide
+> features listed below as missing arrived through the later upstream merge.
+> See the current [personal fork device matrix](fork-device-matrix.md).
+
 Target: `iPhone18,2`, iOS 27.2.1, build `24B156`. This tracks the interface and customization features discussed for one Samae app. **Source present** means a route exists in this checkout; it does not mean that Samae has applied that feature on this exact device and build. A feature is complete only after its effect and its restore path have been observed on the device.
 
 ## Foundation

@@ -18,6 +18,8 @@ private enum PickedMorphSlotMedia {
 }
 
 struct MorphEditorView: View {
+    @Environment(\.samaeInterfaceSize) private var interfaceSize
+    @Environment(\.dynamicTypeSize) private var textSize
     private enum CropSlot: String, Identifiable {
         case lock, unlock, sleep, innerLock, innerUnlock
         var id: String { rawValue }
@@ -215,21 +217,21 @@ struct MorphEditorView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
-                Picker("", selection: $canvasProfile) {
+                Picker(L("Display"), selection: $canvasProfile) {
                     ForEach(CanvasDisplayProfile.allCases) { profile in
                         Text(profile.shortBadgeTitle).tag(profile)
                     }
                 }
-                .pickerStyle(.segmented)
+                .samaeAdaptivePicker()
                 .padding(.top, 4)
 
                 if canvasProfile == .duoDualScreen {
-                    Picker("", selection: $previewDuoSurface) {
+                    Picker(L("Preview"), selection: $previewDuoSurface) {
                         ForEach(DuoScreenSurface.allCases) { surface in
                             Text(surface.localizedTitle).tag(surface)
                         }
                     }
-                    .pickerStyle(.segmented)
+                    .samaeAdaptivePicker()
                 }
 
                 // 1. Live Interactive Lock Screen Simulator
@@ -470,10 +472,10 @@ struct MorphEditorView: View {
 
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(demo.categoryBadge)
-                                        .font(.system(size: 10, weight: .bold))
+                                        .font(.caption2.weight(.bold))
                                         .foregroundStyle(isCurrent ? .white.opacity(0.88) : Color.accentColor)
                                     Text(demo.title)
-                                        .font(.system(size: 12, weight: .bold))
+                                        .font(.caption.weight(.bold))
                                         .foregroundStyle(isCurrent ? .white : .primary)
                                         .lineLimit(1)
                                 }
@@ -495,6 +497,13 @@ struct MorphEditorView: View {
         }
     }
 
+    private var mediaSlotLayout: AnyLayout {
+        if interfaceSize == .large || textSize >= .xLarge {
+            return AnyLayout(VStackLayout(spacing: 10))
+        }
+        return AnyLayout(HStackLayout(spacing: 10))
+    }
+
     private var imageSelectionSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeader(
@@ -502,7 +511,7 @@ struct MorphEditorView: View {
                 subtitle: L("Supports photos, Live Photos & clips with 9:16 Retina crop")
             )
 
-            HStack(spacing: 10) {
+            mediaSlotLayout {
                 // Locked Image Card (Static / Live Photo / Video)
                 PhotosPicker(selection: $lockPickerItem, matching: .any(of: [.images, .livePhotos, .videos])) {
                     photoSlotCard(
@@ -547,7 +556,7 @@ struct MorphEditorView: View {
                     replayUnlockPreview()
                 } label: {
                     Image(systemName: "arrow.left.arrow.right.circle.fill")
-                        .font(.system(size: 28))
+                        .font(.title)
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(Color.accentColor)
                 }
@@ -641,7 +650,7 @@ struct MorphEditorView: View {
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L("Custom Sleep / AOD Image (Optional)"))
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.primary)
                             Text(sleepImage == nil
                                  ? L("Auto-dims Lock image when unset")
@@ -663,7 +672,7 @@ struct MorphEditorView: View {
                         SamaeHaptics.selection()
                     } label: {
                         Image(systemName: "crop")
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(sleepFraming.isIdentity ? Color.secondary : Color.accentColor)
                             .padding(6)
                             .background(Color.accentColor.opacity(sleepFraming.isIdentity ? 0.08 : 0.16), in: Circle())
@@ -716,7 +725,7 @@ struct MorphEditorView: View {
                 }
             }
 
-            HStack(spacing: 10) {
+            mediaSlotLayout {
                 PhotosPicker(selection: $innerLockPickerItem, matching: .images) {
                     duoInnerSlotTile(
                         title: L("Inner Lock"),
@@ -790,7 +799,7 @@ struct MorphEditorView: View {
                 } else {
                     VStack(spacing: 4) {
                         Image(systemName: "photo.badge.plus")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.callout.weight(.semibold))
                             .foregroundStyle(Color.accentColor)
                         Text(L("Pick 4:3 Photo"))
                             .font(.caption2)
@@ -809,14 +818,14 @@ struct MorphEditorView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: "livephoto.play")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.footnote.weight(.bold))
                     .foregroundStyle(Color.accentColor)
                 Text(L("Live Motion × Morph Blend"))
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.footnote.weight(.bold))
                 Spacer()
                 if isLockActivelyLive && isUnlockActivelyLive {
                     Text(L("Dual Compact"))
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
                         .background(Color.orange.opacity(0.16), in: Capsule())
@@ -859,7 +868,7 @@ struct MorphEditorView: View {
                             SamaeHaptics.selection()
                         } label: {
                             Text(style.title)
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(.caption2.weight(.semibold))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
                                 .background(
@@ -912,7 +921,7 @@ struct MorphEditorView: View {
                     onToggle(true)
                 } label: {
                     Text(L("LIVE"))
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.caption2.weight(.bold))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(isLive ? Color.accentColor : Color.secondary.opacity(0.12), in: Capsule())
@@ -924,7 +933,7 @@ struct MorphEditorView: View {
                     onToggle(false)
                 } label: {
                     Text(L("Static HD"))
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(!isLive ? Color.primary.opacity(0.85) : Color.secondary.opacity(0.12), in: Capsule())
@@ -943,11 +952,12 @@ struct MorphEditorView: View {
         isLiveActive: Bool = false,
         isExtracting: Bool = false
     ) -> some View {
-        ZStack(alignment: .bottomLeading) {
+        let tileHeight = interfaceSize.points(textSize.isAccessibilitySize ? 225 : 158)
+        return ZStack(alignment: .bottomLeading) {
             if let image {
                 Color.clear
                     .frame(maxWidth: .infinity)
-                    .frame(height: 158)
+                    .frame(height: tileHeight)
                     .overlay {
                         Image(uiImage: image)
                             .resizable()
@@ -958,7 +968,7 @@ struct MorphEditorView: View {
                 Rectangle()
                     .fill(Color(.secondarySystemGroupedBackground))
                     .frame(maxWidth: .infinity)
-                    .frame(height: 158)
+                    .frame(height: tileHeight)
                     .overlay(
                         VStack(spacing: 6) {
                             Image(systemName: "plus.viewfinder")
@@ -967,7 +977,10 @@ struct MorphEditorView: View {
                             Text(hint)
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
+                        .padding(.horizontal, 10)
                     )
             }
 
@@ -985,7 +998,7 @@ struct MorphEditorView: View {
                                 Text(L("LIVE"))
                             }
                         }
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.caption2.weight(.bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3.5)
@@ -1014,7 +1027,7 @@ struct MorphEditorView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
         }
-        .frame(height: 158)
+        .frame(height: tileHeight)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .clipped()
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -1033,17 +1046,17 @@ struct MorphEditorView: View {
                         .fill(hasCutout ? Color.green.opacity(0.16) : Color.accentColor.opacity(0.14))
                         .frame(width: 40, height: 40)
                     Image(systemName: hasCutout ? "person.crop.rectangle.stack.fill" : "person.and.background.dotted")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.headline.weight(.semibold))
                         .foregroundStyle(hasCutout ? .green : Color.accentColor)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(L("AI Subject Depth Cutout"))
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.subheadline.weight(.semibold))
                         if hasCutout {
                             Text(L("Active"))
-                                .font(.system(size: 11, weight: .bold))
+                                .font(.caption2.weight(.bold))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(Color.green.opacity(0.18), in: Capsule())
@@ -1071,7 +1084,7 @@ struct MorphEditorView: View {
                         Text(isExtractingCutout
                              ? L("Extracting Subject…")
                              : L("Extract Subject Depth"))
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.subheadline.weight(.semibold))
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
@@ -1088,7 +1101,7 @@ struct MorphEditorView: View {
                         SamaeHaptics.selection()
                     } label: {
                         Text(L("Clear"))
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.footnote.weight(.medium))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 10)
                             .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
@@ -1112,13 +1125,13 @@ struct MorphEditorView: View {
                         .fill(enableDayNightMode ? Color.indigo.opacity(0.18) : Color.secondary.opacity(0.12))
                         .frame(width: 40, height: 40)
                     Image(systemName: "moon.stars.fill")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.headline.weight(.semibold))
                         .foregroundStyle(enableDayNightMode ? .indigo : .secondary)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("Day/Night Dual Appearance"))
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                     Text(
                         isDuoLocked
                             ? L("Duo dual-screen uses ParameterizedCA, which does not support iOS Lock Screen Dark Mode auto-switching")
@@ -1152,7 +1165,7 @@ struct MorphEditorView: View {
                         Text(isSynthesizingNight
                              ? L("Synthesizing Moonlight Grade…")
                              : L("Auto Moonlight Night Grade"))
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.footnote.weight(.semibold))
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
@@ -1198,7 +1211,7 @@ struct MorphEditorView: View {
                             Text(isCuttingNightSubject
                                  ? L("Extracting Night Subject…")
                                  : L("Extract Night Subject Depth"))
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.footnote.weight(.semibold))
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
@@ -1215,7 +1228,7 @@ struct MorphEditorView: View {
                             SamaeHaptics.selection()
                         } label: {
                             Text(L("Clear Night"))
-                                .font(.system(size: 12, weight: .medium))
+                                .font(.caption.weight(.medium))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 9)
                                 .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -1241,10 +1254,10 @@ struct MorphEditorView: View {
                                 } label: {
                                     HStack(spacing: 5) {
                                         Image(systemName: p.symbol)
-                                            .font(.system(size: 12, weight: .semibold))
+                                            .font(.caption.weight(.semibold))
                                             .foregroundStyle(active ? .white : p.accentColor)
                                         Text(p.title)
-                                            .font(.system(size: 12, weight: .semibold))
+                                            .font(.caption.weight(.semibold))
                                             .foregroundStyle(active ? .white : .primary)
                                     }
                                     .padding(.horizontal, 11)
@@ -1272,7 +1285,7 @@ struct MorphEditorView: View {
                 subtitle: L("Tap any preset to preview live in the simulator")
             )
 
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            LazyVGrid(columns: interfaceSize.tileColumns(minimum: 154, spacing: 10, textSize: textSize), spacing: 10) {
                 ForEach(MorphTransitionPreset.allCases) { preset in
                     let isSelected = (selectedPreset == preset)
                     Button {
@@ -1283,7 +1296,7 @@ struct MorphEditorView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Image(systemName: preset.symbol)
-                                    .font(.system(size: 16, weight: .semibold))
+                                    .font(.callout.weight(.semibold))
                                     .foregroundStyle(isSelected ? .white : Color.accentColor)
                                 Spacer()
                                 if isSelected {
@@ -1293,12 +1306,12 @@ struct MorphEditorView: View {
                                 }
                             }
                             Text(preset.title)
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.subheadline.weight(.bold))
                                 .foregroundStyle(isSelected ? .white : .primary)
                             Text(preset.subtitle)
-                                .font(.system(size: 11))
+                                .font(.caption2)
                                 .foregroundStyle(isSelected ? .white.opacity(0.86) : .secondary)
-                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .multilineTextAlignment(.leading)
                         }
                         .padding(12)
@@ -1361,10 +1374,10 @@ struct MorphEditorView: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: p.symbol)
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.footnote.weight(.semibold))
                                     .foregroundStyle(active ? .white : p.accentColor)
                                 Text(p.title)
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.footnote.weight(.semibold))
                                     .foregroundStyle(active ? .white : .primary)
                             }
                             .padding(.horizontal, 13)
@@ -1405,10 +1418,10 @@ struct MorphEditorView: View {
                         ProgressView().tint(.primary)
                     } else {
                         Image(systemName: "iphone.and.arrow.forward")
-                            .font(.system(size: 17, weight: .bold))
+                            .font(.body.weight(.bold))
                     }
                     Text(L("1-Tap Apply to Lock Screen"))
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.callout.weight(.bold))
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 15)
@@ -1423,7 +1436,7 @@ struct MorphEditorView: View {
                     buildAndExportTendies()
                 } label: {
                     Label(L("Export .tendies"), systemImage: "square.and.arrow.up")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)
                         .samaePanel(14)
@@ -1436,7 +1449,7 @@ struct MorphEditorView: View {
                     buildToVaultOnly()
                 } label: {
                     Label(L("Save to Vault"), systemImage: "tray.and.arrow.down.fill")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)
                         .samaePanel(14)

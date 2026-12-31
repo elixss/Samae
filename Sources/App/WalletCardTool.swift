@@ -318,10 +318,11 @@ struct CardRowContent: View {
                 Text(card.displayName)
                     .font(.body.weight(.medium))
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
                 let sub = card.subtitle.isEmpty ? card.passType : card.subtitle
                 if !sub.isEmpty {
-                    Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(sub).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)

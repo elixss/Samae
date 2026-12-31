@@ -125,7 +125,9 @@ enum MobileGestalt {
 
     // MARK: - String-valued keys
     static let regionCode = "h63QSdBCiT/z0WU6rdQv6Q"
+    static let regionInfo = "zHeENZu+wbg7PUprwNwBWg"
     static let regionSysconfig = "yK+xavymRGZ3xWc1tb8XDg"
+    static let regionInfoKeys = [regionInfo, regionSysconfig]
     static let prodType = "h9jDsbgj7xIVeIQ8S3/X3Q"
     static let artwork = "oPeik/9e8lQWMszEjbPzng"            // ArtworkTraits (nested dict)
     static let deviceClass = "+3Uf0Pm5F8Xy7Onyvko0vA"       // DeviceClass (read-only gate)
@@ -433,7 +435,9 @@ enum MobileGestalt {
         for g in MGGroup.allCases {
             for t in tweaks(in: g) { s.insert(t.key); s.formUnion(t.companions) }
         }
-        s.insert(regionCode); s.insert(regionSysconfig); s.insert(prodType); s.insert(modelNumber)
+        s.insert(regionCode)
+        s.formUnion(regionInfoKeys)
+        s.insert(prodType); s.insert(modelNumber)
         return s
     }()
 }

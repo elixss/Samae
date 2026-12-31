@@ -8,11 +8,12 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var updates: UpdateModel
     @AppStorage("Samae.acceptedWelcome.v2") private var acceptedWelcome = false
     @AppStorage("Samae.lastSeenVersion") private var lastSeenVersion = ""
     @AppStorage(AppThemeStore.key) private var themeID = "default"
     @AppStorage(AppAppearance.key) private var appearance = AppAppearance.system.rawValue
+    @AppStorage(AppInterfaceSize.key) private var interfaceSize = AppInterfaceSize.medium
+    @Environment(\.dynamicTypeSize) private var systemTextSize
     @State private var tab = 0
 
     var body: some View {
@@ -42,10 +43,28 @@ struct RootView: View {
             // never dismisses (the tap registers, nothing happens), so drive it
             // from plain view state: flipping the flag removes the overlay.
             startupOverlay
+
+            if model.isPreparingRespring {
+                ZStack {
+                    Color.black.ignoresSafeArea()
+                    VStack(spacing: 16) {
+                        ProgressView()
+                            .controlSize(.large)
+                            .tint(.white)
+                        Text(L("Refreshing SpringBoard…"))
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                    }
+                }
+                .transition(.opacity)
+                .zIndex(2)
+            }
         }
         .preferredColorScheme((AppAppearance(rawValue: appearance) ?? .system).colorScheme)
+        .environment(\.samaeInterfaceSize, interfaceSize)
+        .environment(\.dynamicTypeSize, interfaceSize.textSize(relativeTo: systemTextSize))
         .task { await model.bootstrap() }
-        .task { await updates.checkIfDue() }
+        .task { await AppSourceManager.shared.checkIfDue() }
         .fullScreenCover(isPresented: $model.isRespringing) {
             NeoSpringView()
         }

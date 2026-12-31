@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 
 struct AppSoundsView: View {
     @AppStorage(AppThemeStore.key) private var themeID = "default"
+    @EnvironmentObject private var app: AppModel
     @State private var scanResult: AppSoundsStore.ScanResult?
     @State private var query = ""
     @State private var scanning = false
@@ -103,6 +104,9 @@ struct AppSoundsView: View {
         let id = UUID()
         scanID = id
         defer { scanning = false }
+
+        // Sound folders live inside app data and shared group containers.
+        _ = await app.ensureAccessReady()
 
         let worker = Task.detached(priority: .userInitiated) {
             try AppSoundsStore.scanInstalled { done, count in

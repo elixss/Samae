@@ -15,6 +15,8 @@ struct LiquidGlassTool: View {
     @EnvironmentObject private var app: AppModel
 
     private let glassGroup = "Liquid Glass"
+    private let glassDomains: Set<PlistDomain> = [.globalPreferences, .uiKit]
+    private var glassKeys: Set<String> { Set(SBCatalog.tweaks(in: glassGroup).map(\.key)) }
 
     private var disableGlassBinding: Binding<Bool> {
         Binding(get: { sb.state["com.apple.SwiftUI.DisableSolarium"] ?? false },
@@ -30,6 +32,20 @@ struct LiquidGlassTool: View {
             previewSection
             warningSection
             systemGlassSection
+            Section {
+                NavigationLink {
+                    UIKitTool(glassOnly: true)
+                } label: {
+                    Label(L("UIKit Glass"), systemImage: "square.on.square.dashed")
+                }
+                NavigationLink {
+                    SpringBoardTool(domains: [.globalPreferences], titleKey: "Glass Debug",
+                                    onlyGroups: ["Glass Debug"], flatGroups: true)
+                } label: {
+                    Label(L("Glass Debug"), systemImage: "ladybug")
+                }
+            }
+            .themedCard()
             xSection
         }
         .navigationTitle(L("Liquid Glass"))
@@ -40,9 +56,9 @@ struct LiquidGlassTool: View {
         .refreshable { await store.bootstrap() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(L("Apply")) { Task { await sb.apply(domains: [.globalPreferences, .uiKit]) } }
+                Button(L("Apply")) { Task { await sb.apply(domains: glassDomains, keys: glassKeys) } }
                     .fontWeight(.semibold)
-                    .disabled(sb.busy || !sb.isDirty(for: [.globalPreferences, .uiKit]))
+                    .disabled(sb.busy || !sb.isDirty(for: glassDomains, keys: glassKeys))
             }
         }
         .overlay { if sb.busy { BusyOverlay(title: sb.busyTitle, log: sb.log) } }
@@ -131,6 +147,17 @@ struct LiquidGlassTool: View {
                             Text(L(tweak.titleKey))
                             Text(L(tweak.detailKey)).font(.caption).foregroundStyle(.secondary)
                         }
+                    }
+                    if let spec = tweak.slider, sb.state[tweak.key] == true {
+                        let value = Binding(
+                            get: { sb.sliderValues[tweak.key] ?? spec.defaultValue },
+                            set: { sb.sliderValues[tweak.key] = $0 }
+                        )
+                        Slider(value: value, in: spec.minValue...spec.maxValue, step: spec.step) {
+                            Text(L(tweak.titleKey))
+                        }
+                        LabeledContent(L("Value"), value: value.wrappedValue.formatted(.number.precision(.fractionLength(0...2))))
+                            .font(.caption)
                     }
                 }
             }

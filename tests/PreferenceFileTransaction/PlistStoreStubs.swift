@@ -5,6 +5,7 @@ import Foundation
 func L(_ text: String) -> String { text }
 
 enum Hotd0g {
+    static var accessRouteDescription: String { "host stub" }
     static func grant(_ path: String) throws { _ = path }
 }
 

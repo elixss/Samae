@@ -156,7 +156,83 @@ enum UIKitCatalog {
                  title: "Glass transform max area",
                  detail: "Upper area bound for the glass transform ramp (default 985600).",
                  kind: .doubleField(defaultValue: 985600)),
+        // --- Additional UIKitCore preference keys (iOS 26/27) ---
+        UIKitKey(key: "FloatingTabBarExtendBarHeight",
+                 title: "Extend floating tab bar height",
+                 detail: "Extends the floating tab bar's height in apps that use it."),
+        UIKitKey(key: "UIBarsApplyChromelessEverywhere",
+                 title: "Chromeless bars everywhere",
+                 detail: "Removes the background chrome from navigation and tab bars in the selected app."),
+        UIKitKey(key: "NavigationBarBackButtonShowsContextMenu",
+                 title: "Back button context menu",
+                 detail: "Shows a context menu on the navigation bar's back button in the selected app."),
+        UIKitKey(key: "UIUseAugmentedPopGesture",
+                 title: "Augmented back-swipe gesture",
+                 detail: "Uses the augmented interactive back-swipe (pop) gesture in the selected app."),
+        UIKitKey(key: "UIForceSearchHostedInNavigationBar",
+                 title: "Search bar in navigation bar",
+                 detail: "Forces the search bar to be hosted inside the navigation bar in the selected app."),
+        UIKitKey(key: "UIEnableParallaxEffects",
+                 title: "Enable parallax effects",
+                 detail: "Turns on UIKit parallax effects in the selected app."),
+        UIKitKey(key: "UIForceFluidParallaxEnabled",
+                 title: "Force fluid parallax",
+                 detail: "Forces the fluid parallax effect on in the selected app."),
+        UIKitKey(key: "DisableControlSymbolAnimations",
+                 title: "Disable control symbol animations",
+                 detail: "Stops the symbol animations on buttons and controls in the selected app."),
     ]
+
+    /// The shared UIKit preferences suite that global keys are written to.
+    static let globalDomain = "com.apple.UIKit"
+
+    /// Keys UIKit reads from the shared com.apple.UIKit suite: they apply across
+    /// the whole system, so Samae writes them to com.apple.UIKit and the per-app
+    /// picker does not affect them. Every other key is read from an app's own
+    /// preferences (or .GlobalPreferences) and applies to the chosen app.
+    static let globalKeyNames: Set<String> = [
+        "UseFloatingTabBar", "IgnoreFloatingTabBarLinkCheck", "FloatingTabBarExtendBarHeight",
+        "UIBackdropViewNoBlur", "UIBackdropViewUsesLowQualityBlur", "ForceLargeTitlesOn",
+        "BarUseDynamicType", "UIMotionEffectsEnabled",
+        "NavigationBarBackButtonShowsContextMenu", "UIUseAugmentedPopGesture",
+        "UIEnableParallaxEffects", "UIForceFluidParallaxEnabled",
+        "DisableControlSymbolAnimations",
+        "UISolariumFloatingContentViewUnfocusedBorderOpacity",
+        "UISolariumFloatingContentViewSpecularHighlightOpacity",
+        "UISolariumFloatingContentViewEnableBackgroundFills",
+        "UISolariumFloatingContentViewDebugBackgroundFills",
+        "UISolariumFloatingContentViewUnfocusedBorderWidth",
+        "UISolariumFloatingContentViewModifyRotationStrength",
+        "UISolariumFloatingContentViewModifyTranslationStrength",
+        "UISolariumFloatingContentViewModifyTransformMode",
+        "UISolariumFloatingContentViewOverrideRotationX",
+        "UISolariumFloatingContentViewOverrideRotationY",
+        "UISolariumFloatingContentViewOverrideTranslationX",
+        "UISolariumFloatingContentViewOverrideTranslationY",
+        "UISolariumFloatingContentViewModifyTransformMinWidth",
+        "UISolariumFloatingContentViewModifyTransformMaxWidth",
+        "UISolariumFloatingContentViewModifyTransformMinHeight",
+        "UISolariumFloatingContentViewModifyTransformMaxHeight",
+        "UISolariumFloatingContentViewModifyTransformMinSize",
+        "UISolariumFloatingContentViewModifyTransformMaxSize",
+        "UISolariumFloatingContentViewModifyTransformMinArea",
+        "UISolariumFloatingContentViewModifyTransformMaxArea",
+    ]
+    static var global: [UIKitKey] { keys.filter { globalKeyNames.contains($0.key) } }
+    static var perApp: [UIKitKey] { keys.filter { !globalKeyNames.contains($0.key) } }
+
+    static func global(glassOnly: Bool) -> [UIKitKey] {
+        global.filter { key in
+            let isGlass = key.key.hasPrefix("UISolarium") || [
+                "UseFloatingTabBar", "IgnoreFloatingTabBarLinkCheck", "FloatingTabBarExtendBarHeight"
+            ].contains(key.key)
+            return isGlass == glassOnly
+        }
+    }
+
+    static func perApp(for bundleID: String) -> [UIKitKey] {
+        perApp.filter { bundleID != PlistDomain.preferences.rawValue || $0.key != "UseDesktopNavigationBar" }
+    }
 }
 
 /// Reads and writes a preference-domain plist for an arbitrary bundle ID via
@@ -192,6 +268,9 @@ enum UIKitDefaultsStore {
                       log: (String) -> Void) throws -> Bool {
         let (path, grant) = resolve(bid)
         try Hotd0g.grant(grant)
+        // Drop cfprefsd's cached copy up front so our direct on-disk write isn't
+        // clobbered by a stale flush mid-apply.
+        PlistStore.shared.flushCaches(identifier: bid)
 
         // Re-merge the desired changes onto whatever is currently on disk and
         // encode the result. Re-reading each round matters because cfprefsd may
@@ -249,18 +328,22 @@ enum UIKitDefaultsStore {
             Thread.sleep(forTimeInterval: 0.35)
         }
         log("re-asserted \(set.count + remove.count) key(s) in \(path) over several rounds to beat cfprefsd")
+        // Flush once more so cfprefsd reloads our new bytes and bumps the domain's
+        // generation counter for running processes.
+        PlistStore.shared.flushCaches(identifier: bid)
         return landed
     }
 }
 
 @MainActor
 final class UIKitDefaultsModel: ObservableObject {
-    @Published var bundleID = ""        // "" == .GlobalPreferences
+    @Published var bundleID = ""        // "" == .GlobalPreferences (per-app section)
     @Published var enabled: [String: Bool] = [:]
     @Published var ints: [String: Int] = [:]
     @Published var doubles: [String: Double] = [:]
     @Published var busy = false
     @Published var alert: String?
+    @Published var offerRespring = false
     @Published var apps: [AppCatalog.Entry] = []
     private var loaded: [String: Bool] = [:]
     private var loadedInts: [String: Int] = [:]
@@ -278,11 +361,15 @@ final class UIKitDefaultsModel: ObservableObject {
 
     func reload() async {
         let bid = bundleID
-        let dict = await Task.detached(priority: .userInitiated) { UIKitDefaultsStore.read(bid) }.value
+        let dicts = await Task.detached(priority: .userInitiated) { () -> ([String: Any], [String: Any]) in
+            (UIKitDefaultsStore.read(UIKitCatalog.globalDomain), UIKitDefaultsStore.read(bid))
+        }.value
+        let globalDict = dicts.0, appDict = dicts.1
         var en: [String: Bool] = [:]
         var iv: [String: Int] = [:]
         var dv: [String: Double] = [:]
         for k in UIKitCatalog.keys {
+            let dict = UIKitCatalog.globalKeyNames.contains(k.key) ? globalDict : appDict
             en[k.key] = dict[k.key] != nil
             if case .integer(_, let def) = k.kind {
                 iv[k.key] = (dict[k.key] as? NSNumber)?.intValue ?? def
@@ -302,28 +389,26 @@ final class UIKitDefaultsModel: ObservableObject {
         loadedDoubles = dv
     }
 
-    func apply() async {
+    func apply(glassOnly: Bool) async {
         guard !busy else { return }
         busy = true
         let bid = bundleID, en = enabled, base = loaded
         let iv = ints, baseIv = loadedInts
         let dv = doubles, baseDv = loadedDoubles
         let result: Result<Bool, Error> = await Task.detached(priority: .userInitiated) {
-            do {
+            func buildChanges(_ keys: [UIKitKey]) -> (set: [String: Any], remove: Set<String>) {
                 var set: [String: Any] = [:]
                 var remove: Set<String> = []
-                for k in UIKitCatalog.keys {
+                for k in keys {
                     let want = en[k.key] == true
                     let was = base[k.key] == true
                     switch k.kind {
                     case .bool:
-                        // Write a real boolean (kCFBoolean), not an integer.
                         if want && !was { set[k.key] = true }
                         else if !want && was { remove.insert(k.key) }
                     case .integer(let range, let def):
                         if want {
                             let v = min(max(iv[k.key] ?? def, range.lowerBound), range.upperBound)
-                            // Write when newly enabled, or when the number changed.
                             if !was || baseIv[k.key] != v { set[k.key] = NSNumber(value: v) }
                         } else if was {
                             remove.insert(k.key)
@@ -344,9 +429,23 @@ final class UIKitDefaultsModel: ObservableObject {
                         }
                     }
                 }
-                if set.isEmpty && remove.isEmpty { return .success(true) }
-                let ok = try UIKitDefaultsStore.apply(bid: bid, set: set, remove: remove) {
-                    SamaeLog.shared.append("[uikit] " + $0)
+                return (set, remove)
+            }
+            do {
+                let g = buildChanges(UIKitCatalog.global(glassOnly: glassOnly))
+                let a = buildChanges(glassOnly ? [] : UIKitCatalog.perApp(for: bid))
+                var ok = true
+                if !g.set.isEmpty || !g.remove.isEmpty {
+                    let r = try UIKitDefaultsStore.apply(bid: UIKitCatalog.globalDomain, set: g.set, remove: g.remove) {
+                        SamaeLog.shared.append("[uikit/global] " + $0)
+                    }
+                    ok = ok && r
+                }
+                if !a.set.isEmpty || !a.remove.isEmpty {
+                    let r = try UIKitDefaultsStore.apply(bid: bid, set: a.set, remove: a.remove) {
+                        SamaeLog.shared.append("[uikit/app] " + $0)
+                    }
+                    ok = ok && r
                 }
                 return .success(ok)
             } catch {
@@ -356,10 +455,13 @@ final class UIKitDefaultsModel: ObservableObject {
         busy = false
         switch result {
         case .success(true):
-            alert = L("Applied. Restart the affected app (or respring) to load the change.")
+            offerRespring = true
+            alert = L("Applied. Refresh SpringBoard to load the change, or restart the affected app.")
         case .success(false):
+            offerRespring = false
             alert = L("Wrote the values, but couldn\u{2019}t verify them on disk.")
         case .failure(let e):
+            offerRespring = false
             alert = L("Failed: ") + e.localizedDescription
         }
         await reload()
@@ -367,16 +469,18 @@ final class UIKitDefaultsModel: ObservableObject {
 }
 
 struct UIKitTool: View {
+    var glassOnly = false
     @AppStorage(AppThemeStore.key) private var themeID = "default"
     @StateObject private var model = UIKitDefaultsModel()
+    @EnvironmentObject private var app: AppModel
     @State private var showPicker = false
     @State private var query = ""
 
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private var options: [UIKitKey] {
-        guard !term.isEmpty else { return UIKitCatalog.keys }
-        return UIKitCatalog.keys.filter {
+    private func filtered(_ list: [UIKitKey]) -> [UIKitKey] {
+        guard !term.isEmpty else { return list }
+        return list.filter {
             L($0.title).localizedCaseInsensitiveContains(term)
                 || L($0.detail).localizedCaseInsensitiveContains(term)
                 || $0.key.localizedCaseInsensitiveContains(term)
@@ -384,8 +488,11 @@ struct UIKitTool: View {
     }
 
     var body: some View {
+        let globalHits = filtered(UIKitCatalog.global(glassOnly: glassOnly))
+        let appHits = glassOnly ? [] : filtered(UIKitCatalog.perApp(for: model.bundleID))
+        let title = L(glassOnly ? "UIKit Glass" : "UIKit")
         List {
-            if term.isEmpty {
+            if term.isEmpty && !glassOnly {
                 Section {
                     SamaeTabHero(icon: "square.on.square.dashed", tint: .blue,
                                  title: L("UIKit"), detail: L("Customize interface options for all apps or one app."))
@@ -393,96 +500,65 @@ struct UIKitTool: View {
                 .samaeBannerRow()
             }
 
-            Section {
-                Button { showPicker = true } label: {
-                    SamaeAppRow(name: targetName, detail: L("Choose app")) {
-                        if model.bundleID.isEmpty {
-                            SamaeIconBadge(icon: "globe", tint: .blue, size: 46)
-                        } else {
-                            AppIconView(bundleID: model.bundleID, name: targetName, size: 46)
-                        }
-                    } accessory: {
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                    }
+            if !globalHits.isEmpty {
+                Section {
+                    ForEach(globalHits) { k in optionRow(k) }
+                } header: {
+                    Text(L("All apps (global)"))
+                } footer: {
+                    Text(L("Written to com.apple.UIKit and applied across the whole system. Refresh SpringBoard after applying."))
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint(L("Choose app"))
-            } header: {
-                Text(L("Target"))
+                .themedCard()
             }
-            .themedCard()
-            .disabled(model.busy)
 
-            let hits = options
-            if hits.isEmpty {
+            if !glassOnly {
+                Section {
+                    Button { showPicker = true } label: {
+                        SamaeAppRow(name: targetName, detail: L("Choose app")) {
+                            if model.bundleID.isEmpty {
+                                SamaeIconBadge(icon: "globe", tint: .blue, size: 46)
+                            } else {
+                                AppIconView(bundleID: model.bundleID, name: targetName, size: 46)
+                            }
+                        } accessory: {
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(L("Choose app"))
+                } header: {
+                    Text(L("Apps"))
+                }
+                .themedCard()
+                .disabled(model.busy)
+            }
+
+            if globalHits.isEmpty && appHits.isEmpty {
                 ContentUnavailableView.search(text: term)
                     .listRowBackground(Color.clear)
-            } else {
+            } else if !appHits.isEmpty {
                 Section(L("Interface options")) {
-                    ForEach(hits) { k in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Toggle(isOn: Binding(
-                                get: { model.enabled[k.key] ?? false },
-                                set: { model.enabled[k.key] = $0 }
-                            )) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(L(k.title)).font(.headline)
-                                    Text(L(k.detail)).font(.subheadline).foregroundStyle(.secondary)
-                                }
-                            }
-                            if case .integer(let range, let def) = k.kind, model.enabled[k.key] == true {
-                                Stepper(value: Binding(
-                                    get: { model.ints[k.key] ?? def },
-                                    set: { model.ints[k.key] = $0 }
-                                ), in: range) {
-                                    Text(String(format: L("Value: %d"), Int32(model.ints[k.key] ?? def)))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            if case .double(let range, let def) = k.kind, model.enabled[k.key] == true {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(String(format: L("Value: %.2f"), model.doubles[k.key] ?? def))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                    Slider(value: Binding(
-                                        get: { model.doubles[k.key] ?? def },
-                                        set: { model.doubles[k.key] = $0 }
-                                    ), in: range)
-                                }
-                            }
-                            if case .doubleField(let def) = k.kind, model.enabled[k.key] == true {
-                                HStack {
-                                    Text(L("Value")).font(.caption).foregroundStyle(.secondary)
-                                    Spacer()
-                                    TextField(L("Number"), value: Binding(
-                                        get: { model.doubles[k.key] ?? def },
-                                        set: { model.doubles[k.key] = $0 }
-                                    ), format: .number)
-                                    .keyboardType(.decimalPad)
-                                    .multilineTextAlignment(.trailing)
-                                    .frame(maxWidth: 160)
-                                }
-                            }
-                        }
-                        .padding(.vertical, 5)
-                        .disabled(model.busy)
-                    }
+                    ForEach(appHits) { k in optionRow(k) }
                 }
                 .themedCard()
             }
         }
         .samaeSearch(text: $query, prompt: "Search UIKit options")
-        .navigationTitle(L("UIKit"))
+        .navigationTitle(title)
         .themedScreenBackground(themeID)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(L("Apply")) { Task { await model.apply() } }
+                Button(L("Apply")) { Task { await model.apply(glassOnly: glassOnly) } }
                     .fontWeight(.semibold)
                     .disabled(model.busy)
             }
         }
-        .task { model.loadApps(); await model.reload() }
+        .task {
+            if !glassOnly { model.loadApps() }
+            await model.reload()
+        }
         .overlay { if model.busy { BusyOverlay(title: L("Applying\u{2026}"), log: []) } }
         .sheet(isPresented: $showPicker) {
             UIKitAppPicker(apps: model.apps, selectedID: model.bundleID) { bid in
@@ -491,13 +567,65 @@ struct UIKitTool: View {
                 Task { await model.reload() }
             }
         }
-        .alert(L("UIKit"), isPresented: Binding(
-            get: { model.alert != nil }, set: { if !$0 { model.alert = nil } }
+        .alert(title, isPresented: Binding(
+            get: { model.alert != nil }, set: { if !$0 { model.alert = nil; model.offerRespring = false } }
         )) {
-            Button(L("OK")) { model.alert = nil }
+            if model.offerRespring {
+                Button(L("Refresh SpringBoard")) { model.alert = nil; model.offerRespring = false; app.respring() }
+            }
+            Button(L("OK")) { model.alert = nil; model.offerRespring = false }
         } message: {
             Text(model.alert ?? "")
         }
+    }
+
+    @ViewBuilder
+    private func optionRow(_ k: UIKitKey) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(isOn: Binding(
+                get: { model.enabled[k.key] ?? false },
+                set: { model.enabled[k.key] = $0 }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L(k.title)).font(.headline)
+                    Text(L(k.detail)).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            if case .integer(let range, let def) = k.kind, model.enabled[k.key] == true {
+                Stepper(value: Binding(
+                    get: { model.ints[k.key] ?? def },
+                    set: { model.ints[k.key] = $0 }
+                ), in: range) {
+                    Text(String(format: L("Value: %d"), Int32(model.ints[k.key] ?? def)))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if case .double(let range, let def) = k.kind, model.enabled[k.key] == true {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(String(format: L("Value: %.2f"), model.doubles[k.key] ?? def))
+                        .font(.caption).foregroundStyle(.secondary)
+                    Slider(value: Binding(
+                        get: { model.doubles[k.key] ?? def },
+                        set: { model.doubles[k.key] = $0 }
+                    ), in: range)
+                }
+            }
+            if case .doubleField(let def) = k.kind, model.enabled[k.key] == true {
+                HStack {
+                    Text(L("Value")).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    TextField(L("Number"), value: Binding(
+                        get: { model.doubles[k.key] ?? def },
+                        set: { model.doubles[k.key] = $0 }
+                    ), format: .number)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: 160)
+                }
+            }
+        }
+        .padding(.vertical, 5)
+        .disabled(model.busy)
     }
 
     private var targetName: String {

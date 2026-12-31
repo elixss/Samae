@@ -125,6 +125,26 @@ enum ProfileStore {
 
     // MARK: - Writing
 
+    /// Runs a profile write with the owner-settable immutable/append flags
+    /// temporarily cleared on the existing paths, then restores exactly those
+    /// flags. Configuration-profile folders and plists can carry those flags;
+    /// with either set, open/truncate/rename returns EPERM even for the owner.
+    /// Passing the folder first means its flags are restored last.
+    private static func withFileLocksCleared<T>(_ paths: [String],
+                                                _ body: () throws -> T) rethrows -> T {
+        var saved: [(path: String, flags: UInt32)] = []
+        for path in paths {
+            guard let flags = SamaeTerminusFileFlags.clear(path) else { continue }
+            if flags != 0 { saved.append((path, flags)) }
+        }
+        defer {
+            for entry in saved.reversed() {
+                _ = SamaeTerminusFileFlags.restore(entry.path, entry.flags)
+            }
+        }
+        return try body()
+    }
+
     /// Applies the changed switches in one read-modify-write, keeping every
     /// other key untouched. The original is backed up before the first write.
     static func apply(_ file: ProfileFile, changes: [String: Bool], log: (String) -> Void = { _ in }) throws {
@@ -159,7 +179,9 @@ enum ProfileStore {
         guard let out = try? PropertyListSerialization.data(fromPropertyList: root, format: format, options: 0) else {
             throw ProfileStoreError.io("re-encode " + file.rawValue)
         }
-        try Hotd0g.write(path(file), out)
+        try withFileLocksCleared([directory, path(file)]) {
+            try Hotd0g.write(path(file), out)
+        }
         log("wrote \(changes.count) change(s) to \(file.rawValue)")
     }
 
@@ -178,7 +200,9 @@ enum ProfileStore {
             throw ProfileStoreError.missing(file.rawValue + " backup")
         }
         try? Hotd0g.grant(directory)
-        try Hotd0g.write(path(file), data)
+        try withFileLocksCleared([directory, path(file)]) {
+            try Hotd0g.write(path(file), data)
+        }
         log("restored \(file.rawValue) from backup")
     }
 
@@ -232,7 +256,9 @@ enum ProfileStore {
         guard let out = try? PropertyListSerialization.data(fromPropertyList: root, format: format, options: 0) else {
             throw ProfileStoreError.io("re-encode " + sharedConfigName)
         }
-        try Hotd0g.writeCreating(sharedConfigPath, out)
+        try withFileLocksCleared([directory, sharedConfigPath]) {
+            try Hotd0g.writeCreating(sharedConfigPath, out)
+        }
         log("set LockScreenFootnote")
     }
 
@@ -255,7 +281,9 @@ enum ProfileStore {
         guard let data = try? Data(contentsOf: sharedConfigBackup) else {
             throw ProfileStoreError.missing(sharedConfigName + " backup")
         }
-        try Hotd0g.writeCreating(sharedConfigPath, data)
+        try withFileLocksCleared([directory, sharedConfigPath]) {
+            try Hotd0g.writeCreating(sharedConfigPath, data)
+        }
         try? fm.removeItem(at: sharedConfigBackup)
         log("restored " + sharedConfigName + " from backup")
     }

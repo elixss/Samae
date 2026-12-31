@@ -27,6 +27,7 @@
 		<string>ko</string>
 		<string>fil</string>
 		<string>hy</string>
+		<string>it</string>
 	</array>
 	<key>CFBundleName</key>
 	<string>Samae</string>
@@ -44,6 +45,10 @@
 	<string>Save wallpaper snapshots to your photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose a photo for a custom icon or Wallet card.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>UILaunchScreen</key>

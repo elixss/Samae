@@ -8,7 +8,7 @@ import SwiftUI
 
 /// One navigable entry in a category list.
 struct SamaeToolEntry: Identifiable {
-    let id = UUID()
+    var id: String { title }
     let icon: String
     let tint: Color
     let title: String
@@ -24,24 +24,36 @@ struct SamaeCategoryList: View {
     let entries: [SamaeToolEntry]
 
     @AppStorage(AppThemeStore.key) private var themeID = "default"
+    @State private var query = ""
+
     var body: some View {
+        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let results = entries.filter {
+            search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.detail.localizedCaseInsensitiveContains(search)
+        }
         List {
-            if let heroIcon {
+            if search.isEmpty, let heroIcon {
                 Section {
                     SamaeTabHero(icon: heroIcon, tint: heroTint, title: L(titleKey), detail: L(heroSubtitleKey))
                 }
                 .samaeBannerRow()
             }
 
-            Section {
-                ForEach(entries) { entry in
-                    NavigationLink { entry.destination } label: {
-                        ToolRow(icon: entry.icon, tint: entry.tint, title: entry.title, detail: entry.detail)
+            if results.isEmpty {
+                ContentUnavailableView.search(text: search)
+                    .listRowBackground(Color.clear)
+            } else {
+                Section {
+                    ForEach(results) { entry in
+                        NavigationLink { entry.destination } label: {
+                            ToolRow(icon: entry.icon, tint: entry.tint, title: entry.title, detail: entry.detail)
+                        }
                     }
-                    .themedCard()
                 }
+                .themedCard()
             }
         }
+        .samaeSearch(text: $query, prompt: "Search options")
         .navigationTitle(L(titleKey))
         .themedScreenBackground(themeID)
     }

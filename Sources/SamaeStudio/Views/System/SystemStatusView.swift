@@ -4,8 +4,8 @@
 //  Samae — Wallpapers › System
 //
 //  Samae locates the PosterBoard container automatically (Spark), so there is
-//  no manual bridge configuration. This page keeps the Launch PosterBoard and
-//  Respring actions plus gallery maintenance. App Source, Updates and Credits
+//  no manual bridge configuration. This page keeps PosterBoard-specific
+//  actions and gallery maintenance. App Source, Updates and Credits
 //  live in Samae Settings.
 //
 
@@ -36,15 +36,10 @@ struct SystemStatusView: View {
                 } label: {
                     HStack(spacing: 12) { SamaeIconBadge(icon: "arrow.up.forward.app.fill", tint: .blue); Text(L("Launch PosterBoard (Then Swipe Up to Close)")).foregroundStyle(.primary) }
                 }
-                Button {
-                    bridge.triggerRespring()
-                } label: {
-                    HStack(spacing: 12) { SamaeIconBadge(icon: "bolt.horizontal.circle.fill", tint: .orange); Text(L("Respring Device to Reload Gallery")).foregroundStyle(.primary) }
-                }
             } header: {
                 Text(L("PosterBoard"))
             } footer: {
-                Text(L("Samae locates the PosterBoard container automatically. Launch PosterBoard once (then swipe it away) if a newly installed wallpaper hasn't appeared, or respring to reload the gallery."))
+                Text(L("Launch PosterBoard and close it if a newly installed wallpaper hasn’t appeared."))
             }
             .themedCard()
 

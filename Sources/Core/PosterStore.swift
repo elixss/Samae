@@ -3,10 +3,10 @@
 //  PosterStore.swift
 //  PosterBoard (.tendies) wallpaper engine.
 //
-//  Ported from ruter's "mond" PosterBoard helper, but every write to a
-//  protected location goes through Samae's Hotd0g access transport instead of
-//  a raw FileManager write, so it works through the same carrier/blobswap
-//  grant the rest of the app uses. Unzipping relies on ZIPFoundation.
+//  Ported from ruter's "mond" PosterBoard helper, but every protected write
+//  goes through Samae's shared access transport: active Terminus tokens first,
+//  with Samae's existing hotd0g/blobswap + Splork route as the automatic
+//  fallback. Unzipping relies on ZIPFoundation.
 //
 
 import Foundation
@@ -41,7 +41,8 @@ enum PosterError: LocalizedError {
 // MARK: - Engine
 
 /// Applies `.tendies` wallpaper packs to the on-device PosterBoard descriptor
-/// store. One shared instance; all protected I/O is funneled through Hotd0g.
+/// store. One shared instance; protected I/O uses Samae's shared access
+/// transport, so an active Terminus session serves it without hotd0g XPC.
 enum PosterStore {
     struct Report { let written: Int }
 
@@ -117,7 +118,7 @@ enum PosterStore {
     }
 
     /// Locates the PosterBoard data container. Each root is granted through
-    /// Hotd0g first so the subsequent directory reads see it.
+    /// Samae's access transport first so the subsequent directory reads see it.
     static func findContainer(log: (String) -> Void = { _ in }) throws -> URL {
         for root in containerRoots {
             try? Hotd0g.grant(root)
@@ -133,7 +134,8 @@ enum PosterStore {
                 try? Hotd0g.grant(child.path)
                 var isDir = ObjCBool(false)
                 if fm.fileExists(atPath: extensions.path, isDirectory: &isDir), isDir.boolValue {
-                    log("found PosterBoard container: \(child.lastPathComponent)")
+                    log("found PosterBoard container: \(child.lastPathComponent) "
+                        + "(access: \(Hotd0g.accessRouteDescription))")
                     return child
                 }
             }
@@ -219,7 +221,7 @@ enum PosterStore {
         return name
     }
 
-    /// Clears every installed descriptor. Each removal is granted by Hotd0g.
+    /// Clears every installed descriptor through the shared access transport.
     static func reset(log: (String) -> Void = { _ in }) throws {
         let container = try findContainer(log: log)
         let root = extensionsRoot(container: container)
@@ -589,10 +591,10 @@ enum PosterStore {
         return collectionsExt
     }
 
-    // MARK: - Writing (protected location — all through Hotd0g)
+    // MARK: - Writing (protected location — shared access transport)
 
     /// Copies one descriptor folder into the container, writing every file via
-    /// Hotd0g.writeCreating so the protected store accepts it.
+    /// Samae's writeCreating path so the protected store accepts it.
     private static let providerInfoName = "ProviderInfo.plist"
 
     private static func hasProviderInfo(_ extDir: URL) -> Bool {

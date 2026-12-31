@@ -19,7 +19,10 @@ extension StatusBarConfig {
         ("Wi-Fi bars", \.wifiOn), ("Hide VPN", \.hideVPN),
         ("Hide Location", \.hideLocation), ("Hide Rotation Lock", \.hideRotationLock),
         ("Hide Alarm", \.hideAlarm), ("Hide Silent Bell", \.hideRingerSilence),
-        ("Hide Focus", \.hideQuietMode),
+        ("Hide Focus", \.hideQuietMode), ("Hide Bluetooth", \.hideBluetooth),
+        ("Hide Wi-Fi", \.hideWiFi), ("Hide Cellular", \.hideCellular),
+        ("Hide Battery", \.hideBattery), ("Hide Clock", \.hideClock),
+        ("Hide Personal Hotspot", \.hideTethering),
     ]
 
     func validated(archive: Bool) throws -> StatusBarConfig {
@@ -40,6 +43,12 @@ extension StatusBarConfig {
             value.hideAlarm = false
             value.hideRingerSilence = false
             value.hideQuietMode = false
+            value.hideBluetooth = false
+            value.hideWiFi = false
+            value.hideCellular = false
+            value.hideBattery = false
+            value.hideClock = false
+            value.hideTethering = false
         }
         return value
     }

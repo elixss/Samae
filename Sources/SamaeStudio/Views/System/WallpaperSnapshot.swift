@@ -5,6 +5,7 @@ import CoreGraphics
 import ImageIO
 import Metal
 import Photos
+import SQLite3
 import SwiftUI
 import UIKit
 
@@ -152,7 +153,7 @@ struct WallpaperSnapshotView: View {
                             Text(file.kind.isSnapshot ? file.fileName : file.relativePath)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 4)
                         Image(systemName: "chevron.forward")
@@ -451,6 +452,78 @@ private enum WallpaperSnapshot {
         return (try? Data(contentsOf: file)).flatMap { $0.count == size ? $0 : nil }
     }
 
+    static func homePreview(in configuration: URL) -> CGImage? {
+        try? Hotd0g.grant(configuration.path)
+        for (_, version) in versionDirectories(in: configuration) {
+            guard !Task.isCancelled else { return nil }
+            try? Hotd0g.grant(version.path)
+            let snapshots = (try? FileManager.default.contentsOfDirectory(
+                at: version, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]
+            )) ?? []
+            for file in snapshots.filter({ WallpaperImageKind.home.matches($0) }).sorted(by: newer) {
+                guard let raw = readFile(file, maxBytes: 32 * 1024 * 1024),
+                      let image = try? SnapshotATX.image(raw) else { continue }
+                let scale = min(1, 1200.0 / Double(max(image.width, image.height)))
+                guard scale < 1 else { return image }
+                let width = max(1, Int(Double(image.width) * scale))
+                let height = max(1, Int(Double(image.height) * scale))
+                guard let colorSpace = image.colorSpace,
+                      let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                              bytesPerRow: 0, space: colorSpace,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+                context.interpolationQuality = .high
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+                return context.makeImage()
+            }
+        }
+        return nil
+    }
+}
+
+enum ActiveHomeWallpaper {
+    static func preview(containerPath: String) -> CGImage? {
+        guard !containerPath.isEmpty, !Task.isCancelled else { return nil }
+        let version = PBExtensionTarget.resolveStoreVersion(in: containerPath)
+        let root = URL(fileURLWithPath: containerPath, isDirectory: true)
+            .appendingPathComponent("Library/Application Support/PRBPosterExtensionDataStore")
+            .appendingPathComponent(version, isDirectory: true)
+        let database = root.appendingPathComponent("PBFPosterExtensionDataStoreSQLiteDatabase.sqlite3")
+        guard let selected = selectedConfiguration(in: database), !Task.isCancelled else { return nil }
+        let configuration = root.appendingPathComponent("Extensions", isDirectory: true)
+            .appendingPathComponent(selected.provider, isDirectory: true)
+            .appendingPathComponent("configurations", isDirectory: true)
+            .appendingPathComponent(selected.uuid, isDirectory: true)
+        return WallpaperSnapshot.homePreview(in: configuration)
+    }
+
+    static func selectedConfiguration(in database: URL) -> (uuid: String, provider: String)? {
+        var connection: OpaquePointer?
+        let code = sqlite3_open_v2(database.path, &connection, SQLITE_OPEN_READONLY, nil)
+        defer { if let connection { sqlite3_close(connection) } }
+        guard code == SQLITE_OK, let connection else { return nil }
+        sqlite3_busy_timeout(connection, 250)
+
+        let sql = """
+            SELECT attributes.posterUUID, poster.providerId
+            FROM posterAttributes AS attributes
+            JOIN poster ON poster.UUID = attributes.posterUUID
+            WHERE attributes.roleId = 'PRPosterRoleLockScreen'
+              AND attributes.attributeIdentifier = 'SELECTED'
+            LIMIT 2
+            """
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(connection, sql, -1, &statement, nil) == SQLITE_OK,
+              sqlite3_step(statement) == SQLITE_ROW,
+              let uuidText = sqlite3_column_text(statement, 0),
+              let providerText = sqlite3_column_text(statement, 1) else { return nil }
+        let uuid = String(cString: uuidText)
+        let provider = String(cString: providerText)
+        guard sqlite3_step(statement) == SQLITE_DONE,
+              UUID(uuidString: uuid) != nil,
+              !provider.isEmpty, provider != ".", provider != "..", !provider.contains("/") else { return nil }
+        return (uuid, provider)
+    }
 }
 
 // ATX container framing and tile layout are documented by atx-core.
@@ -463,6 +536,10 @@ enum SnapshotATX {
     private static let tileEdge = blockEdge * tileBlocks
 
     static func png(_ bytes: Data) throws -> Data {
+        try ThemeImages.encoded(image(bytes))
+    }
+
+    static func image(_ bytes: Data) throws -> CGImage {
         let (width, height, tag, payload) = try parse(bytes)
         let tiled = tag != "LZFS"
         let edge = tiled ? tileEdge : blockEdge
@@ -498,7 +575,7 @@ enum SnapshotATX {
                                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        return try ThemeImages.encoded(image)
+        return image
     }
 
     private static func parse(_ bytes: Data) throws -> (Int, Int, String, Data) {

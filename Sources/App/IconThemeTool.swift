@@ -24,6 +24,8 @@ struct IconThemeTool: View {
     @AppStorage("Samae.skipClockTheme") private var skipClock = true
     @AppStorage("Samae.skipCalendarTheme") private var skipCalendar = true
     @AppStorage("Samae.icon.hideLabels") private var hideLabels = false
+    @AppStorage(IconThemeStore.terminusRealIconDefaultsKey)
+    private var useTerminusRealIcons = true
 
     var body: some View {
         List {
@@ -32,6 +34,15 @@ struct IconThemeTool: View {
                              detail: L("Browse themes, customize app icons, and save Home Screen presets."))
             }
             .samaeBannerRow()
+
+            if model.terminusRealIconOptionAvailable {
+                Section {
+                    Toggle(L("Use real app icons through Terminus"), isOn: $useTerminusRealIcons)
+                } footer: {
+                    Text(L("When on, Icon Themes replaces each app’s actual icon through Terminus and skips the hotd0g helper. Apps without an Assets.car can’t use this mode, and Hide labels does not apply. Turn off to keep WebClips, which still needs the WebClips storage-class grant."))
+                }
+                .themedCard()
+            }
 
             Section(L("Themes")) {
                 Button {
@@ -76,8 +87,13 @@ struct IconThemeTool: View {
 
             Section {
                 Toggle(L("Hide labels on themed apps"), isOn: $hideLabels)
+                    .disabled(model.usesTerminusRealIcons)
             } footer: {
-                Text(L("Removes the name under each themed icon. Applies to icons you theme from now on; re-apply a theme to update existing ones."))
+                if model.usesTerminusRealIcons {
+                    Text(L("Terminus real-icon mode changes the installed icon itself, so it cannot hide that app’s label."))
+                } else {
+                    Text(L("Removes the name under each themed icon. Applies to icons you theme from now on; re-apply a theme to update existing ones."))
+                }
             }
             .themedCard()
 
@@ -151,7 +167,7 @@ struct IconThemeTool: View {
                             .foregroundStyle(.secondary)
                             .frame(width: 30)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(preset.name).font(.body.weight(.medium)).lineLimit(1)
+                            Text(preset.name).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                             Text(preset.date.formatted(date: .abbreviated, time: .shortened))
                                 .font(.caption).foregroundStyle(.secondary)
                         }

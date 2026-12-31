@@ -22,7 +22,7 @@ struct AppSourceView: View {
 
             Section {
                 Button {
-                    appSource.checkForUpdates()
+                    Task { await appSource.checkForUpdates() }
                 } label: {
                     HStack(spacing: 12) {
                         ToolRow(icon: appSource.hasNewerUpdate ? "arrow.down.circle.fill" : "arrow.clockwise",

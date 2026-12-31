@@ -10,6 +10,7 @@ import SwiftUI
 import UIKit
 
 struct VaultView: View {
+    @Environment(\.samaeInterfaceSize) private var interfaceSize
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage(AppThemeStore.key) private var themeID = "default"
     @ObservedObject private var localization = SamaeLocalization.shared
@@ -41,9 +42,7 @@ struct VaultView: View {
                 if vault.items.isEmpty {
                     emptyVaultState
                 } else {
-                    LazyVGrid(columns: [
-                        GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 270 : 158), spacing: 14)
-                    ], spacing: 14) {
+                    LazyVGrid(columns: interfaceSize.tileColumns(minimum: 158, spacing: 14, textSize: dynamicTypeSize), spacing: 14) {
                         ForEach(vault.items) { item in
                             vaultCard(for: item)
                         }
@@ -148,7 +147,7 @@ struct VaultView: View {
                     if let thumb = vault.thumbnailImage(for: item) {
                         Color.clear
                             .frame(maxWidth: .infinity)
-                            .frame(height: 238)
+                            .frame(height: interfaceSize.points(238))
                             .overlay {
                                 Image(uiImage: thumb)
                                     .resizable()
@@ -168,15 +167,15 @@ struct VaultView: View {
                         )
                     }
                 }
-                .frame(height: 238)
+                .frame(height: interfaceSize.points(238))
                 .frame(maxWidth: .infinity)
                 .clipped()
                 .overlay(alignment: .bottomLeading) {
                     HStack(spacing: 4) {
                         Image(systemName: item.kind.symbol)
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.caption2.weight(.bold))
                         Text(item.kind.badgeText)
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.caption2.weight(.bold))
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -190,14 +189,14 @@ struct VaultView: View {
                     SamaeHaptics.selection()
                 } label: {
                     Image(systemName: item.isSelected ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 23, weight: .semibold))
+                        .font(.title2.weight(.semibold))
                         .foregroundStyle(item.isSelected ? Color.accentColor : .white)
                         .background(Circle().fill(item.isSelected ? Color.white : Color.black.opacity(0.32)))
                         .padding(8)
                 }
                 .buttonStyle(SamaeTapButtonStyle())
             }
-            .frame(height: 238)
+            .frame(height: interfaceSize.points(238))
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .clipped()
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -208,11 +207,11 @@ struct VaultView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
                     .font(.subheadline.weight(.semibold))
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(item.subtitleSummary)
-                    .font(.system(size: 11))
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 4)
             .padding(.bottom, 4)
@@ -263,7 +262,7 @@ struct VaultView: View {
 
     private var batchApplyBar: some View {
         let tooMany = selectedDescriptorCount > 15
-        let layout = dynamicTypeSize.isAccessibilitySize
+        let layout = (interfaceSize == .large || dynamicTypeSize >= .xLarge)
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
             : AnyLayout(HStackLayout(spacing: 12))
         return layout {

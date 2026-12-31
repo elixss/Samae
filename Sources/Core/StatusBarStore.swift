@@ -3,13 +3,84 @@
 //  StatusBarStore.swift
 //  Status bar overrides via hotd0g.
 //
-//  SpringBoard reads /var/mobile/Library/SpringBoard/statusBarOverrides directly
-//  (it is not a cfprefs domain), so unlike the SpringBoard preference keys this
-//  can be written through the same hotd0g Library lease the Wallet cards use, and
-//  it actually takes effect after a respring.
+//  iOS 26+ SpringBoard reads /var/mobile/Library/SpringBoard/StatusBarOverrides.archive
+//  and reconciles it with systemstatusd's live status-bar-overrides domain. The
+//  archive is not a cfprefs domain, so this writes the file directly and then
+//  publishes the same record to the live domain before restarting SpringBoard.
 //
 
 import Foundation
+
+enum StatusBarPreferenceCatalog {
+    static let group = "Status Bar"
+
+    static let appearance: [SBTweak] = [
+        SBTweak(key: "UIStatusBarShowBuildVersion", domain: .globalPreferences, group: group,
+                titleKey: "Show build number in the status bar",
+                detailKey: "Replaces the status-bar clock area with the system build number."),
+        SBTweak(key: "SBShowRSSI", domain: .globalPreferences, group: group,
+                titleKey: "Show signal RSSI",
+                detailKey: "Replaces the signal bars with the numeric RSSI (dBm) value in the status bar."),
+        SBTweak(key: "STUIStatusBarShowsCellularTypeWithWiFi", domain: .systemStatusUI, group: group,
+                titleKey: "Show cellular type with Wi-Fi",
+                detailKey: "Shows the cellular type in the status bar while on Wi-Fi."),
+        SBTweak(key: "STUIStatusBarAlwaysShowRegulatoryBluetoothIndicator", domain: .systemStatusUI, group: group,
+                titleKey: "Always show Bluetooth indicator",
+                detailKey: "Always shows the regulatory Bluetooth status indicator."),
+        SBTweak(key: "SBShowRingerState", domain: .globalPreferences, group: group,
+                titleKey: "Show ringer state",
+                detailKey: "Shows the silent/ringer state in the status bar."),
+        SBTweak(key: "SBShouldSupportVerticalBars", domain: .globalPreferences, group: group,
+                titleKey: "Support vertical bars",
+                detailKey: "Enables the vertical status-bar layout where supported."),
+    ]
+
+    static let behavior: [SBTweak] = [
+        SBTweak(key: "SBStatusBarSingleTapOpensControlCenter", domain: .globalPreferences, group: group,
+                titleKey: "Single-tap status bar opens Control Center",
+                detailKey: "Opens Control Center with a single tap on the status bar instead of a swipe."),
+        SBTweak(key: "SBShowStatusBarOverridesForRecording", domain: .globalPreferences, group: group,
+                titleKey: "Show recording status bar override",
+                detailKey: "Shows the status bar override indicator while the screen is being recorded."),
+        SBTweak(key: "SBSuppressScreenSharingStatusBarOverridePreferenceKey", domain: .globalPreferences, group: group,
+                titleKey: "Hide screen-sharing status bar override",
+                detailKey: "Suppresses the status bar override that appears on this device during screen sharing."),
+    ]
+
+    static let advanced: [SBTweak] = [
+        SBTweak(key: "STEnableInternalBundles", domain: .systemStatus, group: group,
+                titleKey: "Status bar: internal bundles",
+                detailKey: "Enables internal status-bar item bundles."),
+        SBTweak(key: "STEnableUnknownBundles", domain: .systemStatus, group: group,
+                titleKey: "Status bar: unknown bundles",
+                detailKey: "Enables unknown status-bar item bundles."),
+        SBTweak(key: "STEnableUnknownBackgroundActivities", domain: .systemStatus, group: group,
+                titleKey: "Status bar: unknown background activities",
+                detailKey: "Shows unknown background-activity status items."),
+        SBTweak(key: "STEnableUnknownStatusItems", domain: .systemStatus, group: group,
+                titleKey: "Status bar: unknown items",
+                detailKey: "Shows unknown status-bar items."),
+        SBTweak(key: "SBIconVisibilityPerformanceTrace", prefKey: "SBIconVisibility",
+                domain: .ccPerformanceTrace, group: group,
+                titleKey: "Performance-trace status icon",
+                detailKey: "Shows the Control Center performance-trace indicator in the status bar.",
+                onValue: NSNumber(value: 1)),
+    ]
+
+    static let appAppearance: [SBTweak] = [
+        SBTweak(key: "UIKitStatusBarShowBuildVersion", prefKey: "UIStatusBarShowBuildVersion", domain: .uiKit, group: group,
+                titleKey: "Show build number in UIKit apps",
+                detailKey: "Shows the iOS build number in the status bar of UIKit apps."),
+        SBTweak(key: "StatusBarHidesDate", domain: .uiKit, group: group,
+                titleKey: "Hide date in status bar (iPad)",
+                detailKey: "Hides the date in the iPad status bar of UIKit apps."),
+        SBTweak(key: "StatusBarHidesAMPM", domain: .uiKit, group: group,
+                titleKey: "Hide AM/PM in status bar (iPad)",
+                detailKey: "Hides the AM/PM suffix in the iPad status bar of UIKit apps."),
+    ]
+
+    static let tweaks = appearance + behavior + advanced + appAppearance
+}
 
 enum StatusBarStoreError: LocalizedError {
     case lease(String)
@@ -49,6 +120,11 @@ struct StatusBarConfig: Equatable, Codable {
     var hideRingerSilence = false
     var hideQuietMode = false
     var hideBluetooth = false
+    var hideWiFi = false
+    var hideCellular = false
+    var hideBattery = false
+    var hideClock = false
+    var hideTethering = false
 
     init() {}
 
@@ -78,12 +154,17 @@ struct StatusBarConfig: Equatable, Codable {
         hideRingerSilence = try c.decodeIfPresent(Bool.self, forKey: .hideRingerSilence) ?? false
         hideQuietMode = try c.decodeIfPresent(Bool.self, forKey: .hideQuietMode) ?? false
         hideBluetooth = try c.decodeIfPresent(Bool.self, forKey: .hideBluetooth) ?? false
+        hideWiFi = try c.decodeIfPresent(Bool.self, forKey: .hideWiFi) ?? false
+        hideCellular = try c.decodeIfPresent(Bool.self, forKey: .hideCellular) ?? false
+        hideBattery = try c.decodeIfPresent(Bool.self, forKey: .hideBattery) ?? false
+        hideClock = try c.decodeIfPresent(Bool.self, forKey: .hideClock) ?? false
+        hideTethering = try c.decodeIfPresent(Bool.self, forKey: .hideTethering) ?? false
     }
 
     var isEmpty: Bool { self == StatusBarConfig() }
 
     var hasHiddenIcons: Bool {
-        hideVPN || hideLocation || hideRotationLock || hideAlarm || hideRingerSilence || hideQuietMode || hideBluetooth
+        hideVPN || hideLocation || hideRotationLock || hideAlarm || hideRingerSilence || hideQuietMode || hideBluetooth || hideWiFi || hideCellular || hideBattery || hideClock || hideTethering
     }
 
     var hasCarrierName: Bool {
@@ -150,12 +231,13 @@ final class StatusBarStore {
     private let file = "/private/var/mobile/Library/SpringBoard/statusBarOverrides"
     private let archiveFile = StatusBarArchive.path
 
-    /// iOS 27+ reads StatusBarOverrides.archive instead of the classic struct.
+    /// iOS 26+ reads StatusBarOverrides.archive instead of the classic struct.
+    /// The archive archiver and SystemStatus publisher exist from iOS 26.0.
     var usesArchive: Bool {
         ProcessInfo.processInfo.isOperatingSystemAtLeast(
-            OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0))
+            OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 0))
     }
-    let accessMethod = "hotd0g · AirBeep shim"
+    var accessMethod: String { Hotd0g.accessRouteDescription }
 
     private var backupURL: URL {
         fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -195,12 +277,23 @@ final class StatusBarStore {
         }
     }
 
-    func apply(_ config: StatusBarConfig, log: (String) -> Void) throws {
+    /// Returns whether the live status-bar domain was refreshed. A false
+    /// result still leaves the on-disk override correct, but SpringBoard needs
+    /// a full device reboot rather than a respring to pick it up.
+    func apply(_ config: StatusBarConfig, log: (String) -> Void) throws -> Bool {
         try backupOriginalIfNeeded(log)
 
         if usesArchive {
-            guard config.hasAnyArchiveOverride else {
-                throw StatusBarStoreError.io(L("Enable at least one status bar override before applying."))
+            if !config.hasAnyArchiveOverride {
+                try Hotd0g.remove(archiveFile)
+                guard try Hotd0g.readOptional(archiveFile) == nil else {
+                    throw StatusBarStoreError.io(L("verification failed: StatusBarOverrides.archive"))
+                }
+                try? fm.removeItem(at: archiveBackupURL)
+                log("removed and verified StatusBarOverrides.archive")
+                let synced = syncLiveOverride(archivePath: nil, log: log)
+                flushStatusBarCaches(log: log)
+                return synced
             }
             guard let data = StatusBarArchive.data(from: config) else {
                 throw StatusBarStoreError.io(L("could not build StatusBarOverrides.archive"))
@@ -216,9 +309,14 @@ final class StatusBarStore {
             } else {
                 throw StatusBarStoreError.io(L("verification failed: StatusBarOverrides.archive"))
             }
-            return
+            let synced = syncLiveOverride(archivePath: archiveFile, log: log)
+            flushStatusBarCaches(log: log)
+            return synced
         }
 
+        guard config.hasAnyArchiveOverride else {
+            throw StatusBarStoreError.io(L("Enable at least one status bar override before applying."))
+        }
         let data = SamaeStatusBarOverrideData(config.toNative())
         try Hotd0g.writeCreating(file, data)
         // Read back to confirm SpringBoard will see our bytes.
@@ -227,16 +325,18 @@ final class StatusBarStore {
         } else {
             throw StatusBarStoreError.io(L("verification failed: statusBarOverrides"))
         }
+        flushStatusBarCaches(log: log)
+        return true
     }
 
-    func restore(log: (String) -> Void) throws {
+    func restore(log: (String) -> Void) throws -> Bool {
         // Stock iOS has neither statusBarOverrides nor StatusBarOverrides.archive.
         // Removing both directly avoids writing back a stale/modified backup
         // captured after a reinstall or bundle-ID change.
         try Hotd0g.remove(file)
         log("removed statusBarOverrides")
         try Hotd0g.remove(archiveFile)
-        log("removed StatusBarOverrides.archive (reboot required; do not respring)")
+        log("removed StatusBarOverrides.archive")
 
         let activePath = usesArchive ? archiveFile : file
         if try Hotd0g.readOptional(activePath) != nil {
@@ -245,12 +345,15 @@ final class StatusBarStore {
         }
         try? fm.removeItem(at: backupURL)
         try? fm.removeItem(at: archiveBackupURL)
+        let synced = usesArchive ? syncLiveOverride(archivePath: nil, log: log) : true
+        flushStatusBarCaches(log: log)
+        return synced
     }
 
     /// Force-deletes the status bar override files (both formats) so
     /// SpringBoard falls back to the real status bar. Unlike `restore`, this
     /// ignores any saved backup — it is the explicit "reset" action.
-    func resetOverrides(log: (String) -> Void) throws {
+    func resetOverrides(log: (String) -> Void) throws -> Bool {
         try? Hotd0g.remove(file)
         try? Hotd0g.remove(archiveFile)
         log("deleted status bar override files")
@@ -259,6 +362,9 @@ final class StatusBarStore {
             let name = (activePath as NSString).lastPathComponent
             throw StatusBarStoreError.io(L("could not delete ") + name)
         }
+        let synced = usesArchive ? syncLiveOverride(archivePath: nil, log: log) : true
+        flushStatusBarCaches(log: log)
+        return synced
     }
 
     /// Match full restore without touching the inactive format or replaying stale backups.
@@ -273,10 +379,57 @@ final class StatusBarStore {
         log("removed and verified \(name)")
     }
 
+    /// Replaces the live override domain with the on-disk archive (or empty
+    /// data), instead of merely removing the archive. Otherwise systemstatusd's
+    /// old live hide wins the next startup merge and the status bar never
+    /// returns to the native layout after an unhide.
+    private func syncLiveOverride(archivePath: String?, log: (String) -> Void) -> Bool {
+        var inAppError: NSError?
+        if SamaeStatusBarPublishLiveArchive(archivePath, &inAppError) {
+            log(archivePath == nil
+                ? "cleared the live status-bar-override domain"
+                : "published StatusBarOverrides.archive to the live override domain")
+            return true
+        }
+        if let inAppError {
+            log("in-process live update unavailable: \(inAppError.localizedDescription)")
+        }
+
+        if SamaeTerminusAccess.shouldUseTerminus {
+            var terminusError: NSString?
+            if SamaeTerminusPublishStatusBarLiveArchive(archivePath, &terminusError) {
+                log(archivePath == nil
+                    ? "cleared the live status-bar-override domain through SpringBoard"
+                    : "published StatusBarOverrides.archive through SpringBoard")
+                return true
+            }
+            if let terminusError {
+                log("SpringBoard live update failed: \(terminusError as String)")
+            }
+        }
+
+        log("live status-bar cache was not refreshed; a reboot is required")
+        return false
+    }
+
+    /// Flush the preference domains SpringBoard, UIKit and SystemStatus read
+    /// while assembling the status bar. The override itself is a file/domain
+    /// update, not a cfprefs preference; these flushes make the update visible
+    /// to the same processes without leaving a stale cached preference behind.
+    private func flushStatusBarCaches(log: (String) -> Void) {
+        let domains: [PlistDomain] = [
+            .springboard, .globalPreferences, .uiKit, .systemStatus, .systemStatusUI,
+        ]
+        for domain in domains {
+            PlistStore.shared.flushPreferencesDaemon(for: domain)
+        }
+        log("flushed cfprefsd caches for SpringBoard, UIKit and SystemStatus")
+    }
+
     func diagnostics() -> String {
         var lines: [String] = ["signing: " + Hotd0g.signingSummary()]
         lines.append("connect: " + (Hotd0g.connect() ? "ok" : "failed"))
-        lines.append("route: \(usesArchive ? "StatusBarOverrides.archive (iOS 27+)" : "classic struct")")
+        lines.append("route: \(usesArchive ? "StatusBarOverrides.archive (iOS 26+)" : "classic struct")")
         do {
             let current = try Hotd0g.readOptional(file)
             lines.append("statusBarOverrides: \(current.map { "\($0.count)B" } ?? "absent") (struct \(SamaeStatusBarOverrideDataSize())B)")
@@ -312,9 +465,9 @@ final class StatusBarModel: ObservableObject {
     @Published var log: [String] = []
     @Published var alertMessage: String?
     @Published var diagnostics = ""
-    /// Controls whether the alert offers NeoSpring respring.
-    /// Must stay false after an iOS 27+ restore (respringing causes SpringBoard
-    /// to write systemstatusd's cached override back to disk).
+    /// Controls whether the alert offers NeoSpring respring. It stays false
+    /// when the live override domain could not be refreshed, because a
+    /// respring would then restore systemstatusd's cached override again.
     @Published var offerRespring = false
 
     private var applied = StatusBarConfig()
@@ -396,15 +549,15 @@ final class StatusBarModel: ObservableObject {
         busyTitle = restoringLast ? L("Restoring…") : L("Applying changes…")
         log = []
         let collector = LineCollector()
-        let result: Result<Void, Error> = await Task.detached(priority: .userInitiated) {
+        let result: Result<Bool, Error> = await Task.detached(priority: .userInitiated) {
             do {
                 let store = StatusBarStore.shared
-                if restoringLast {
+                if restoringLast && !store.usesArchive {
                     try store.restoreActiveOverride(log: { collector.add($0) })
+                    return .success(true)
                 } else {
-                    try store.apply(desired, log: { collector.add($0) })
+                    return .success(try store.apply(desired, log: { collector.add($0) }))
                 }
-                return .success(())
             } catch {
                 collector.add("❌ \(error.localizedDescription)")
                 return .failure(error)
@@ -413,19 +566,23 @@ final class StatusBarModel: ObservableObject {
         busy = false
         log = collector.snapshot
         switch result {
-        case .success:
+        case .success(let liveSynced):
             applied = desired
             saveConfig(desired)
-            if restoringLast && usesArchive {
+            guard liveSynced else {
                 offerRespring = false
-                alertMessage = L("Original status bar restored. Restart your device without refreshing SpringBoard.")
+                if usesArchive && !desired.hasAnyArchiveOverride {
+                    alertMessage = L("Status bar override removed, but the live status-bar cache could not be refreshed. Reboot your device to apply.")
+                } else {
+                    alertMessage = L("Status bar overrides written, but the live status-bar cache could not be refreshed. Reboot your device to apply.")
+                }
                 return
             }
             offerRespring = true
-            if StatusBarStore.shared.usesArchive {
-                alertMessage = L("Status bar overrides written. Refresh SpringBoard to apply. When restoring later, reboot immediately without respringing.")
+            if usesArchive && !desired.hasAnyArchiveOverride {
+                alertMessage = L("Original status bar restored. Restart SpringBoard to apply.")
             } else {
-                alertMessage = L("Status bar overrides written. Refresh SpringBoard to apply.")
+                alertMessage = L("Status bar overrides written. Restart SpringBoard to apply.")
             }
         case .failure(let error):
             offerRespring = false
@@ -437,23 +594,25 @@ final class StatusBarModel: ObservableObject {
         guard !busy else { return }
         busy = true; busyTitle = L("Restoring…"); log = []
         let collector = LineCollector()
-        let result: Result<Void, Error> = await Task.detached(priority: .userInitiated) {
-            do { try StatusBarStore.shared.restore(log: { collector.add($0) }); return .success(()) }
+        let result: Result<Bool, Error> = await Task.detached(priority: .userInitiated) {
+            do { return .success(try StatusBarStore.shared.restore(log: { collector.add($0) })) }
             catch { collector.add("❌ \(error.localizedDescription)"); return .failure(error) }
         }.value
         busy = false
         log = collector.snapshot
         switch result {
-        case .success:
+        case .success(let liveSynced):
             config = StatusBarConfig()
             applied = config
             try? FileManager.default.removeItem(at: configURL)
-            if StatusBarStore.shared.usesArchive {
+            if !liveSynced {
                 offerRespring = false
-                alertMessage = L("Status bar archive removed. Reboot your device immediately without respringing — respringing causes SpringBoard to write the old override back from systemstatusd.")
+                alertMessage = L("Status bar archive removed, but the live status-bar cache could not be refreshed. Reboot your device to apply.")
             } else {
                 offerRespring = true
-                alertMessage = L("Status bar restored. Refresh SpringBoard to apply.")
+                alertMessage = StatusBarStore.shared.usesArchive
+                    ? L("Status bar archive removed. Restart SpringBoard to apply.")
+                    : L("Status bar restored. Restart SpringBoard to apply.")
             }
         case .failure(let error):
             offerRespring = false
@@ -465,22 +624,22 @@ final class StatusBarModel: ObservableObject {
         guard !busy else { return }
         busy = true; busyTitle = L("Resetting\u{2026}"); log = []
         let collector = LineCollector()
-        let result: Result<Void, Error> = await Task.detached(priority: .userInitiated) {
-            do { try StatusBarStore.shared.resetOverrides(log: { collector.add($0) }); return .success(()) }
+        let result: Result<Bool, Error> = await Task.detached(priority: .userInitiated) {
+            do { return .success(try StatusBarStore.shared.resetOverrides(log: { collector.add($0) })) }
             catch { collector.add("\u{274C} \(error.localizedDescription)"); return .failure(error) }
         }.value
         busy = false
         log = collector.snapshot
         switch result {
-        case .success:
+        case .success(let liveSynced):
             config = StatusBarConfig()
             applied = config
-            if StatusBarStore.shared.usesArchive {
+            if !liveSynced {
                 offerRespring = false
-                alertMessage = L("Status bar override deleted. Reboot your device without respringing to apply.")
+                alertMessage = L("Status bar override deleted, but the live status-bar cache could not be refreshed. Reboot your device to apply.")
             } else {
                 offerRespring = true
-                alertMessage = L("Status bar override deleted. Refresh SpringBoard to apply.")
+                alertMessage = L("Status bar override deleted. Restart SpringBoard to apply.")
             }
         case .failure(let error):
             offerRespring = false

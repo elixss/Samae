@@ -1,0 +1,52 @@
+Samae Native Runtime - JinSB credit
+===================================
+
+Source: https://github.com/34306/jinsb
+Tag: 1.0.14
+Commit: 4c60d8942c00865770b4a0083587473fdf35053f
+Author: 34306 (Little 34306)
+
+Samae uses JinSB 1.0.14's native hook runtime (Inject, Pump, Hook, Bridge,
+TweakRT, RLtweak, the call-pump support and its UI) and its native tweaks
+(MilkyWay, Atria, DuoMirror, Dock5, 2nd and NetHUD). Samae also uses JinSB's
+source format, source template and built-in JavaScript tweaks (ClearDock,
+LabelFade and NoPageDots). These are included after the user confirmed
+permission from the author. Upstream tag 1.0.14 declares no explicit licence
+for the runtime, MilkyWay, DuoMirror, NetHUD, 2nd, Dock5, the source format or
+the JavaScript source; this copy is included on that stated permission and is
+not a claim that those parts are GPL.
+
+Not copied from JinSB:
+- The runtime's own terminus/ engine. Samae's single, newer Terminus engine is
+  used instead through SamaeNativeKernel.m. There is no second Terminus copy.
+- The native Cylinder implementation and its cylinder_lua copy. Samae keeps its
+  own existing Cylinder implementation, scripts and Lua runtime.
+- libgrabkernel2 and partial; Samae's Terminus tree already carries its own
+  copies under their MIT licences.
+
+Bundled upstream licence:
+- Atria: GPL-3.0 (runtime/Tweaks/Atria/LICENSE).
+- respring.html is the GPL-3.0-only NeoSpring technique; its header credits
+  GestaltX, Ketamine, neonmodder123, skadz108 and rooootdev/neospring.
+
+Local changes for Samae:
+- The personal fork adds the separately maintained DuoLeft tweak for the
+  closed iPhone Duo. Its source is under tweak_sources/DuoLeft, and it is off
+  by default. DuoMirror is skipped when DuoLeft is selected.
+- The runtime is compiled into the Samae app instead of the jinsb app.
+- JinSB's main/AppDelegate/SceneDelegate and application plist are not built.
+- Mach-O sections for the runtime's own tweak tables are found through the
+  app's Mach-O header, and resources are loaded from Samae's app bundle.
+- The CydiaSubstrate linker option is removed from the generated tweak
+  assembly; the runtime's own Hook.m supplies the API.
+- JinSB's SIGTERM cleanup from its AppDelegate moves into the Samae facade and
+  is installed when native mode is prepared. applicationWillTerminate also
+  removes the hooks before Samae's own cleanup.
+- The runtime, native tweaks, UI, source format and package identifiers use
+  Samae naming. JinSB remains credited here, in THIRD_PARTY_NOTICES.md, the
+  README and the in-app Credits screen.
+
+Samae's facade is SamaeNativeRuntime.{h,m}. The user-visible screens are
+Sources/App/SamaeNativeTool.swift and Sources/App/SamaeNativeSourcesTool.swift.
+The runtime is opt-in and mutually exclusive with Samae's own Terminus session
+for the rest of the run.

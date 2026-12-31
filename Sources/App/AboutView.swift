@@ -42,9 +42,14 @@ struct CreditsView: View {
         .init(login: "ecc521", name: "ecc521", projects: [
             .init(name: "Terminus", license: "GPL-3.0", url: "https://github.com/ecc521")
         ]),
+        .init(login: "34306", name: "Little 34306", projects: [
+            .init(name: "JinSB Terminus extensions", license: "GPL-3.0", url: "https://github.com/34306/jinsb"),
+            .init(name: "JinSB native runtime, source format & tweaks", license: "By permission; Atria GPL-3.0", url: "https://github.com/34306/jinsb")
+        ]),
         .init(login: "rooootdev", name: "roooot / ruter", projects: [
             .init(name: "blobswap", license: "GPL-3.0", url: "https://github.com/rooootdev/blobswap"),
-            .init(name: "NeoSpring", license: "GPL-3.0", url: "https://github.com/rooootdev/neospring")
+            .init(name: "NeoSpring", license: "GPL-3.0", url: "https://github.com/rooootdev/neospring"),
+            .init(name: "lara (App Decrypt idea)", license: "", url: "https://github.com/rooootdev/lara")
         ]),
         .init(login: "neonmodder123", name: "neonmodder123", projects: [
             .init(name: "NeoSpring", license: "GPL-3.0", url: "https://github.com/rooootdev/neospring")
@@ -70,11 +75,38 @@ struct CreditsView: View {
         .init(login: "YiHoooong", name: "YiHoooong", projects: [
             .init(name: "AirliftSilence", license: "MIT", url: "https://github.com/YiHoooong/AirliftSilence")
         ]),
+        .init(login: "ichitaso", name: "ichitaso", projects: [
+            .init(name: "Regitela", license: "GPL-3.0", url: "https://github.com/ichitaso/Regitela")
+        ]),
         .init(login: "forcequitOS", name: "Taj C", projects: [
             .init(name: "worse_query", license: "GPL-3.0", url: "https://github.com/forcequitOS/worse_query")
         ]),
         .init(login: "weichsel", name: "Thomas Zoechling", projects: [
             .init(name: "ZIPFoundation", license: "MIT", url: "https://github.com/weichsel/ZIPFoundation")
+        ]),
+        .init(login: "vishalvinjapuri", name: "vishalvinjapuri", projects: [
+            .init(name: "ios-cylinder", license: "AGPL-3.0", url: "https://github.com/vishalvinjapuri/ios-cylinder")
+        ]),
+        .init(login: "ryannair05", name: "Ryan Nair", projects: [
+            .init(name: "Cylinder-Reborn", license: "MIT", url: "https://github.com/ryannair05/Cylinder-Reborn")
+        ]),
+        .init(login: "rweichler", name: "Reed Weichler", projects: [
+            .init(name: "Cylinder", license: "MIT", url: "https://github.com/rweichler/cylinder")
+        ]),
+        .init(login: "lua", name: "Lua", projects: [
+            .init(name: "Lua 5.5.1", license: "MIT", url: "https://www.lua.org/")
+        ]),
+        .init(login: "rpetrich", name: "rpetrich", projects: [
+            .init(name: "Powercuff", license: "", url: "https://github.com/rpetrich/Powercuff")
+        ]),
+        .init(login: "kolbicz", name: "kolbicz", projects: [
+            .init(name: "Terminus integration", license: "AGPL-3.0", url: "https://github.com/kolbicz"),
+            .init(name: "App Decrypt", license: "AGPL-3.0", url: "https://github.com/kolbicz"),
+            .init(name: "Process Viewer telemetry", license: "AGPL-3.0", url: "https://github.com/kolbicz"),
+            .init(name: "Daemon Manager catalog", license: "AGPL-3.0", url: "https://github.com/kolbicz")
+        ]),
+        .init(login: "abooodix0", name: "abooodix0", projects: [
+            .init(name: "SysMetricMeasurement", license: "", url: "https://github.com/abooodix0/SysMetricMeasurement")
         ])
     ]
 

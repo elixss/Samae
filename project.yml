@@ -9,8 +9,10 @@ settings:
   base:
     ARCHS: arm64e
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "3.0.2"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "3.8.8"
+    CURRENT_PROJECT_VERSION: "33"
+    "ARCHS[sdk=iphoneos*]": arm64e
+    "ARCHS[sdk=iphonesimulator*]": arm64
     TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
@@ -36,9 +38,19 @@ targets:
           - Widgets/**
           - Resources/VideoCAML
           - Resources/VideoCAML/**
-          - Access/terminus/resources/**
+          - Access/Terminus/Engine/Resources/**
+          - Access/SamaeNative/runtime/Tweaks/**
+          - "**/README.md"
       - path: Sources/Resources/VideoCAML
         type: folder
+      - path: Sources/Access/Terminus/Engine/Resources
+        buildPhase: resources
+      - path: Sources/Access/SamaeNative/runtime/Tweaks
+        buildPhase: sources
+        excludes:
+          - "**/LICENSE"
+      - path: Sources/Access/SamaeNative/runtime/Tweaks/Atria/LICENSE
+        buildPhase: resources
     settings:
       base:
         PRODUCT_NAME: Samae
@@ -53,20 +65,20 @@ targets:
         CODE_SIGN_IDENTITY: ""
         GENERATE_INFOPLIST_FILE: NO
         HEADER_SEARCH_PATHS:
-          - $(SRCROOT)/Sources/Access/terminus/krw
-          - $(SRCROOT)/Sources/Access/terminus/kaslr
-          - $(SRCROOT)/Sources/Access/terminus/kpf
-          - $(SRCROOT)/Sources/Access/terminus/third_party/libgrabkernel2/include
-          - $(SRCROOT)/Sources/Access/terminus/third_party/partial/include
+          - $(SRCROOT)/Sources/Access/Terminus
+          - $(SRCROOT)/Sources/Access/Terminus/Kernel
+          - $(SRCROOT)/Sources/Access/Terminus/Utils
+          - $(SRCROOT)/Sources/Access/Terminus/Research
+          - $(SRCROOT)/Sources/Access/Terminus/TaskRop
+          - $(SRCROOT)/Sources/Access/Terminus/Engine/Sources/KRW
+          - $(SRCROOT)/Sources/Access/Terminus/Engine/Sources/KASLR
+          - $(SRCROOT)/Sources/Access/Terminus/Engine/ThirdParty/libgrabkernel2/include
+          - $(SRCROOT)/Sources/Access/Terminus/Engine/ThirdParty/partial/include
         OTHER_LDFLAGS:
           - -Wl,-no_compact_unwind
-          - -Wl,-sectcreate,__HWX,__read,$(SRCROOT)/Sources/Access/terminus/resources/read_template.hwx
-          - -Wl,-sectcreate,__HWX,__read_h12,$(SRCROOT)/Sources/Access/terminus/resources/read_h12_template.hwx
-          - -Wl,-sectcreate,__HWX,__write_max,$(SRCROOT)/Sources/Access/terminus/resources/write_max_template.hwx
-          - -Wl,-sectcreate,__HWX,__write_exact6,$(SRCROOT)/Sources/Access/terminus/resources/write_exact6_template.hwx
-          - -Wl,-sectcreate,__HWX,__zero,$(SRCROOT)/Sources/Access/terminus/resources/zero_template.hwx
-          - -Wl,-sectcreate,__HWX,__zero_h12,$(SRCROOT)/Sources/Access/terminus/resources/zero_h12_template.hwx
-          - -Wl,-sectcreate,__HWX,__zero_h18,$(SRCROOT)/Sources/Access/terminus/resources/zero_h18_template.hwx
+          - -framework
+          - IOKit
+          - -lc++
           - -lcompression
           - -lz
 

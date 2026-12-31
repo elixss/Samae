@@ -8,6 +8,7 @@ import SwiftUI
 struct CallToneTool: View {
     @AppStorage(AppThemeStore.key) private var themeID = "default"
     @EnvironmentObject private var model: ToneModel
+    @EnvironmentObject private var app: AppModel
 
     private var isSilenced: Bool? { model.silenced }
 
@@ -81,7 +82,10 @@ struct CallToneTool: View {
         .navigationTitle(L("Call Recording Tones"))
         .navigationBarTitleDisplayMode(.inline)
         .themedScreenBackground(themeID)
-        .task { await model.refresh() }
+        .task {
+            _ = await app.ensureAccessReady()
+            await model.refresh()
+        }
         .overlay { if model.busy { BusyOverlay(title: model.busyTitle, log: model.log) } }
         .animation(.easeInOut(duration: 0.18), value: model.busy)
         .animation(.easeInOut(duration: 0.18), value: model.silenced)
@@ -101,7 +105,10 @@ struct CallToneTool: View {
             get: { isSilenced ?? false },
             set: { value in
                 guard value != isSilenced else { return }
-                Task { value ? await model.silence() : await model.restore() }
+                Task {
+                    _ = await app.ensureAccessReady()
+                    value ? await model.silence() : await model.restore()
+                }
             }
         )
     }

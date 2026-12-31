@@ -25,7 +25,12 @@ enum PlistDomain: String, CaseIterable {
     case wifiUI = "com.apple.wifi.ui"
     case uiKit = "com.apple.UIKit"
     case softwareUpdateServices = "com.apple.softwareupdateservicesd"
+    case softwareUpdateSettings = "com.apple.softwareupdatesettings"
+    case softwareUpdateServicesUIiOS = "com.apple.softwareupdateservices.ui.ios"
     case mobileSoftwareUpdate = "com.apple.MobileSoftwareUpdate"
+    case mobileAsset = "com.apple.MobileAsset"
+    case seeding = "com.apple.seeding"
+    case feedbackAssistant = "com.apple.appleseed.FeedbackAssistant"
     case demoSettings = "com.apple.demo-settings"
     // Diagnostic-profile managed-defaults domains (Experimental page).
     case mobileBluetoothDebug = "com.apple.MobileBluetooth.debug"
@@ -46,6 +51,16 @@ enum PlistDomain: String, CaseIterable {
     case tapToRadar = "com.apple.TapToRadar"
     case wifiApp = "com.apple.wifi.app"
     case chronod = "com.apple.chronod"
+    case mobileSlideshow = "com.apple.mobileslideshow"
+    case telephonyUtilities = "com.apple.TelephonyUtilities"
+    case telephonyPreferences = "com.apple.TelephonyPreferences"
+    case cameraCapture = "com.apple.cameracapture"
+    case callHistory = "com.apple.CallHistory"
+    case systemStatus = "com.apple.systemstatus"
+    case systemStatusUI = "com.apple.SystemStatusUI"
+    case videoConferenceModule = "com.apple.replaykit.VideoConferenceControlCenterModule"
+    case audioConferenceModule = "com.apple.replaykit.AudioConferenceControlCenterModule"
+    case pingMyWatchModule = "com.apple.PingMyWatchControlCenterUI"
 
     var fileName: String { rawValue + ".plist" }
 
@@ -82,7 +97,7 @@ enum PlistStoreError: LocalizedError {
 final class PlistStore {
     static let shared = PlistStore()
 
-    let accessMethod = "hotd0g · Library/Preferences"
+    var accessMethod: String { Hotd0g.accessRouteDescription }
     private let recordKey = "Samae.prefs.written.v1"
     private let mutationLock = NSLock()
 
@@ -135,36 +150,31 @@ final class PlistStore {
             guard try Data(contentsOf: url) == bytes else {
                 throw PlistStoreError.io("preference backup failed readback")
             }
-            let backupFD = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-            guard backupFD >= 0 else { throw PlistStoreError.io("preference backup could not be opened") }
-            defer { _ = close(backupFD) }
-            guard fsync(backupFD) == 0 else {
+            let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+            guard fd >= 0 else { throw PlistStoreError.io("preference backup could not be opened") }
+            defer { _ = close(fd) }
+            guard fsync(fd) == 0 else {
                 throw PlistStoreError.io("preference backup could not be synced")
             }
         } else {
-            do {
-                try FileManager.default.removeItem(at: url)
-            } catch CocoaError.fileNoSuchFile {
-                return
-            }
+            do { try FileManager.default.removeItem(at: url) }
+            catch CocoaError.fileNoSuchFile { return }
             guard try StoredFile.readIfPresent(url) == nil else {
                 throw PlistStoreError.io("preference backup removal failed readback")
             }
         }
-        let backupDirectoryFD = open(parent.path,
-                                     O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard backupDirectoryFD >= 0 else {
-            throw PlistStoreError.io("preference backup directory could not be opened")
-        }
-        defer { _ = close(backupDirectoryFD) }
-        guard fsync(backupDirectoryFD) == 0 else {
+        let dirFD = open(parent.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard dirFD >= 0 else { throw PlistStoreError.io("preference backup directory could not be opened") }
+        defer { _ = close(dirFD) }
+        guard fsync(dirFD) == 0 else {
             throw PlistStoreError.io("preference backup directory could not be synced")
         }
     }
 
-    private func clearRecorded(_ domain: PlistDomain) {
+    private func clearRecorded(_ domain: PlistDomain, keys: Set<String>) {
         var map = UserDefaults.standard.dictionary(forKey: recordKey) as? [String: [String]] ?? [:]
-        map.removeValue(forKey: domain.rawValue)
+        let remaining = (map[domain.rawValue] ?? []).filter { !keys.contains($0) }
+        map[domain.rawValue] = remaining.isEmpty ? nil : remaining
         UserDefaults.standard.set(map, forKey: recordKey)
     }
 
@@ -191,6 +201,14 @@ final class PlistStore {
         } else {
             flush(domain.rawValue as CFString, kCFPreferencesCurrentUser)
         }
+    }
+
+    /// Flushes cfprefsd's cache for an arbitrary preference-domain identifier
+    /// (an app bundle id, or com.apple.UIKit) — for stores that write their own
+    /// domains directly rather than going through `write(_:changes:log:)`.
+    func flushCaches(identifier: String) {
+        guard let flush = Self.cfPrefsFlushFn else { return }
+        flush(identifier as CFString, kCFPreferencesCurrentUser)
     }
 
     /// Posts the domain's Darwin reload notifications so the owning daemon
@@ -233,8 +251,12 @@ final class PlistStore {
         return parsed
     }
 
-    func hasBackup(_ domain: PlistDomain) -> Bool {
-        !recordedKeys(domain).isEmpty || FileManager.default.fileExists(atPath: snapshotURL(domain).path)
+    func hasBackup(_ domain: PlistDomain, keys: Set<String>? = nil) -> Bool {
+        if let keys {
+            let originals = (try? originals(domain)) ?? [:]
+            return !keys.isDisjoint(with: originals.keys) || !keys.isDisjoint(with: recordedKeys(domain))
+        }
+        return !recordedKeys(domain).isEmpty || FileManager.default.fileExists(atPath: snapshotURL(domain).path)
     }
 
     // MARK: - Write
@@ -253,8 +275,6 @@ final class PlistStore {
         // flush again after so it reloads our new values from disk and bumps the
         // domain's shared-memory generation counter for running processes.
         flushPreferencesDaemon(for: domain)
-        // A failure after rename can still have changed the live file. Reload
-        // even on that path; the per-key snapshot remains available to retry.
         defer {
             flushPreferencesDaemon(for: domain)
             postDarwinNotifications(for: domain)
@@ -287,11 +307,8 @@ final class PlistStore {
                     try snapshot(domain, keys: Array(changes.keys), current: dict)
                 }
                 for (key, value) in changes {
-                    if let value {
-                        dict[key] = value
-                    } else {
-                        dict.removeValue(forKey: key)
-                    }
+                    if let value { dict[key] = value }
+                    else { dict.removeValue(forKey: key) }
                 }
                 guard let data = try? PropertyListSerialization.data(
                     fromPropertyList: dict, format: .binary, options: 0) else {
@@ -301,9 +318,8 @@ final class PlistStore {
             }
         } catch let writeError {
             if snapshotAttempted && !committed {
-                do {
-                    try persistSnapshotBytes(priorSnapshot, at: backupURL)
-                } catch let backupError {
+                do { try persistSnapshotBytes(priorSnapshot, at: backupURL) }
+                catch let backupError {
                     throw PlistStoreError.io("\(domain.fileName): \(writeError.localizedDescription); backup rollback failed: \(backupError.localizedDescription)")
                 }
             }
@@ -318,25 +334,27 @@ final class PlistStore {
     /// Legacy installations recorded key names only. Preserve their removal
     /// behavior and restore exact pre-edit values for newly tracked keys.
     @discardableResult
-    func restore(_ domain: PlistDomain, log: (String) -> Void) throws -> Bool {
+    func restore(_ domain: PlistDomain, keys: Set<String>? = nil, log: (String) -> Void) throws -> Bool {
         mutationLock.lock()
         defer { mutationLock.unlock() }
         let saved = try originals(domain)
         var changes: [String: Any?] = [:]
-        for key in recordedKeys(domain) {
+        for key in recordedKeys(domain) where keys?.contains(key) ?? true {
             changes.updateValue(nil, forKey: key)
         }
-        for (key, values) in saved {
+        for (key, values) in saved where keys?.contains(key) ?? true {
             changes.updateValue(values.first, forKey: key)
         }
         guard !changes.isEmpty else {
             return false
         }
+        // Same cfprefsd dance as write(): drop the cache before writing so it
+        // can't clobber our edit, flush after so it reloads the restored values,
+        // then notify the owning daemon so the restore is live without a reboot.
         flushPreferencesDaemon(for: domain)
         var reloaded = false
         defer {
             if !reloaded {
-                // A failed post-rename verification still needs a cache flush.
                 flushPreferencesDaemon(for: domain)
                 postDarwinNotifications(for: domain)
             }
@@ -346,9 +364,16 @@ final class PlistStore {
         postDarwinNotifications(for: domain)
         reloaded = true
         if !saved.isEmpty {
-            try FileManager.default.removeItem(at: snapshotURL(domain))
+            let url = snapshotURL(domain)
+            let remaining = saved.filter { !changes.keys.contains($0.key) }
+            if remaining.isEmpty {
+                try FileManager.default.removeItem(at: url)
+            } else if remaining.count != saved.count {
+                let data = try PropertyListSerialization.data(fromPropertyList: remaining, format: .binary, options: 0)
+                try data.write(to: url, options: .atomic)
+            }
         }
-        clearRecorded(domain)
+        clearRecorded(domain, keys: Set(changes.keys))
         return true
     }
 

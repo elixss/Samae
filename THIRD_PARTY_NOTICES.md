@@ -7,9 +7,15 @@ Samae incorporates ideas, protocols, or code adapted from the following open-sou
 - **Splork** — hotd0g fork; latest unified MobileGestalt cache token, crash-recoverable App Group race, and LiveContainer App Group protection, licensed under **GPL-3.0**.
   - https://github.com/lostfnm/hotd0g
 - **Terminus** — `0xjohnny`, `ecc521` and the Terminus team; ANE kernel read/write, KASLR/patchfinder, and sandbox token generation, licensed under **GPL-3.0**.
-  - Bundled under `Sources/Access/terminus` with its GPL-3.0 license.
+  - Bundled under `Sources/Access/Terminus` with its GPL-3.0 license at `Sources/Access/Terminus/Engine/LICENSE-Terminus-GPL-3.0.txt`.
+- **JinSB Terminus extensions** — `34306` (Little 34306), **GPL-3.0**, adapted in `Sources/Access/Terminus/Engine/Sources/KRW/SamaeTerminusStoreTiming.*` with calibrated waits in the KRW bulk, write, socket and transport paths, plus the 1.0.13 beta-build fixes to the function-start and host-statistics signature scans and the early rejection of iOS 27.0 beta 1/2.
+  - https://github.com/34306/jinsb
+- **JinSB native runtime, source format and tweaks** — `34306` (Little 34306), tag **1.0.14**, adapted under `Sources/Access/SamaeNative` and compiled into the Samae app. Includes the native hook runtime (`Inject`, `Pump`, `Hook`, `Bridge`, `TweakRT`, `RLtweak` and supporting code), the source manager and JavaScript runtime, the source format/template, MilkyWay, DuoMirror, Dock5, 2nd, NetHUD, Atria and the built-in JavaScript source (ClearDock, LabelFade, NoPageDots). The user confirmed the author's permission for these parts; upstream tag 1.0.14 declares **no explicit licence** for the runtime, MilkyWay, DuoMirror, NetHUD, 2nd, Dock5, the source format or the JavaScript source, so those are included on that stated permission and are not presented as GPL-licensed. Atria is **GPL-3.0**. JinSB's own Terminus snapshot and its native Cylinder/Lua copy were not copied: the runtime uses Samae's single Terminus engine and Samae's own existing Cylinder implementation. See `Sources/Access/SamaeNative/NOTICE-JinSB.txt` and the Atria licence in that folder.
+  - https://github.com/34306/jinsb
+- **DuoLeft** — elixss's GPL-3.0 iPhone Duo tweak, with source in `tweak_sources/DuoLeft` and generated arm64e assembly in `Sources/Access/SamaeNative/runtime/Tweaks/DuoLeft`. It runs through the JinSB-derived native runtime above and includes the seventh-run Home Screen page fix. The original source and build tools are at https://github.com/elixss/DuoLeft.
+- **Camera Control Flashlight** — ported from the local Cyanide Terminus source, itself derived from elixss's GPL-3.0 CameraTorch. The exact-target module is `Sources/Access/Terminus/Tweaks/SamaeTerminusCameraControlFlashlight.m`; the original source is at https://github.com/elixss/CameraTorch.
 - **FilzaJailed27** — Terminus bridge and sandbox-escape reference, licensed under **GPL-3.0**.
-  - Adapted in `Sources/Access/terminus_bridge.m`.
+  - Adapted in `Sources/Access/Terminus/SamaeTerminusBridge.m`.
 - **libgrabkernel2** — Copyright 2024 Alfie CG, MIT; bundled via Terminus.
 - **partial** — Copyright (c) 2024 Dhinak G, MIT; bundled via Terminus.
 - **GestaltX** — `huami1314`, unified MobileGestalt token route and capability key mappings, licensed under **GPL-3.0**.
@@ -26,6 +32,17 @@ Samae incorporates ideas, protocols, or code adapted from the following open-sou
   - https://github.com/LinkPass888/AirBeep
 - **Nugget / GoldenNugget** — `leminlimez` / `GoldensHQ`, status bar override structure and preference key references.
   - https://github.com/leminlimez/Nugget
+- **Cylinder / Cylinder-Reborn** — Reed Weichler, Ryan Nair and the named effect contributors. The 62 scripted effects and the 9 built-in effects are licensed under **MIT**. The effect scripts are embedded in `Sources/Access/Terminus/Tweaks/CylinderScripts.json`; see `Sources/Access/Terminus/Tweaks/Cylinder/LICENSE-Cylinder`.
+  - https://github.com/ryannair05/Cylinder-Reborn
+- **Lua 5.5.1** — Copyright © 1994–2025 Lua.org, PUC-Rio, licensed under **MIT**. The complete runtime is vendored under `Sources/Access/Terminus/Tweaks/Cylinder/Lua`; see `LICENSE-Lua`.
+  - https://www.lua.org/
+- **Cylinder integration** — `vishalvinjapuri` and the upstream Cyanide contributors. The sampler, recorder glue, SpringBoard binder and UI adaptation are **AGPL-3.0-only**, adapted in `Sources/Access/Terminus/Tweaks/SamaeTerminusCylinder*` and `Sources/Access/Terminus/UI/SamaeTerminusCylinderTool.swift`.
+  - https://github.com/vishalvinjapuri/ios-cylinder
+- **App Decrypt** — `kolbicz` and the Cyanide contributors, **AGPL-3.0-only**, adapted in `Sources/Access/Terminus/Tweaks/SamaeTerminusAppDecrypt.*`. The original idea is from lara by `rooootdev`; the mremap approach is as used by flexdecrypt. Samae keeps the process-backed FairPlay pager path from the iOS 18+ implementation and does not expose custom bundle IDs. The output IPA is unsigned and is not signed or installed by Samae.
+  - https://github.com/kolbicz/Cyanide-terminus
+- **Process Viewer telemetry** — `kolbicz` and the Cyanide contributors, **AGPL-3.0-only**, adapted in `Sources/Access/Terminus/Utils/SamaeTerminusProcessTelemetry.*`; based on research from SysMetricMeasurement by `abooodix0` (https://github.com/abooodix0/SysMetricMeasurement). It reads Apple's MetricMeasurement trace and private MXM metrics; no kernel memory is read.
+- **Daemon Manager catalog** — `kolbicz` and the Cyanide contributors, **AGPL-3.0-only**, adapted in `Sources/Access/Terminus/Tweaks/SamaeTerminusDaemonCatalog.*`, following the Nugget daemon list. Only labels in the catalog can be written to launchd's `disabled.plist`.
+- **Powercuff** — original thermal simulation concept and naming by `rpetrich`; Samae's RemoteCall implementation is adapted through the Cyanide Terminus work, **AGPL-3.0-only**.
 
 ## ZIPFoundation
 

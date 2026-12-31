@@ -10,6 +10,7 @@ import UIKit
 
 struct InstalledWallpapersView: View {
     @AppStorage(AppThemeStore.key) private var themeID = "default"
+    @Environment(\.samaeInterfaceSize) private var interfaceSize
     @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject private var store = SystemPosterStore.shared
 
@@ -152,7 +153,7 @@ struct InstalledWallpapersView: View {
                     Text(slot.shortLabel).tag(slot)
                 }
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
             Divider()
             Toggle(L("Samae wallpapers only"), isOn: $onlySamaeInjected)
             if isSelecting && !filteredItems.isEmpty {
@@ -199,17 +200,16 @@ struct InstalledWallpapersView: View {
                 Text(error).font(.footnote).foregroundStyle(.orange)
             }
             let visible = filteredItems
-            HStack {
+            collectionSummaryLayout {
                 Text(selectedSlot.shortLabel)
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
-                Spacer()
                 Text(String(format: L("%d wallpapers"), visible.count))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 236 : 148, maximum: 300), spacing: 12)],
+            LazyVGrid(columns: interfaceSize.tileColumns(minimum: 148, textSize: typeSize),
                       alignment: .leading, spacing: 12) {
                 ForEach(visible) { poster in
                     posterCard(poster)
@@ -274,12 +274,12 @@ struct InstalledWallpapersView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(poster.title)
                         .font(.subheadline.weight(.semibold))
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: true)
                     if poster.isSamaeOrigin || poster.sectionTitle != poster.title {
                         Text(poster.isSamaeOrigin ? Brand.name : poster.sectionTitle)
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 0)
@@ -305,12 +305,18 @@ struct InstalledWallpapersView: View {
         .contentShape(.rect(cornerRadius: 20))
     }
 
+    private var collectionSummaryLayout: AnyLayout {
+        if interfaceSize == .large || typeSize >= .xLarge {
+            return AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+        }
+        return AnyLayout(HStackLayout(spacing: 8))
+    }
+
     private var batchSelectionBar: some View {
         let targets = filteredItems.filter { selectedIDs.contains($0.id) }
-        return HStack {
+        return collectionSummaryLayout {
             Text(L("\(targets.count) Selected"))
                 .font(.subheadline.weight(.semibold))
-            Spacer()
             Button(role: .destructive) {
                 requestDelete(targets)
             } label: {
@@ -326,6 +332,7 @@ struct InstalledWallpapersView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(.ultraThinMaterial)
     }
 

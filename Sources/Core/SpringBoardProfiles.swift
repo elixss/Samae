@@ -157,10 +157,6 @@ enum SBProfileCatalog {
                 detailKey: "Turns on general cellular/telephony logging.",
                 onValue: true),
         // Performance & Power
-        SBTweak(key: "SBIconVisibility", domain: .ccPerformanceTrace, group: "Performance & Power",
-                titleKey: "Performance-trace status icon",
-                detailKey: "Shows the Control Center performance-trace indicator in the status bar.",
-                onValue: NSNumber(value: 1)),
         SBTweak(key: "enable_tailspin_verbose", domain: .coreAudioCAReporting, group: "Performance & Power",
                 titleKey: "Audio verbose tracing",
                 detailKey: "Enables verbose performance tracing for the audio system.",

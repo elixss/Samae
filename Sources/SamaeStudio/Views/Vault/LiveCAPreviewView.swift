@@ -397,7 +397,7 @@ struct LiveCAPreviewView: View {
                         Text(surface.localizedTitle).tag(surface)
                     }
                 }
-                .pickerStyle(.segmented)
+                .samaeAdaptivePicker()
             }
 
             // Titanium Bezel Phone Stage

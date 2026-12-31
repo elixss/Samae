@@ -73,7 +73,7 @@ struct DialerThemeTool: View {
                 Picker(L("Appearance"), selection: $appearance) {
                     ForEach(DialerAppearance.allCases) { Text($0.title).tag($0) }
                 }
-                .pickerStyle(.segmented)
+                .samaeAdaptivePicker()
                 .disabled(busy || loadingKeyImage)
                 .onChange(of: appearance) { _, _ in
                     let c = current; current = otherCurrent; otherCurrent = c

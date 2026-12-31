@@ -93,6 +93,66 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 }
 
 
+enum AppInterfaceSize: String, CaseIterable, Identifiable {
+    case small, medium, large
+
+    static let key = "Samae.interfaceSize"
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .small: return L("Small")
+        case .medium: return L("Medium")
+        case .large: return L("Large")
+        }
+    }
+
+    func points(_ base: CGFloat) -> CGFloat {
+        switch self {
+        case .small: return base * 0.85
+        case .medium: return base
+        case .large: return base * 1.15
+        }
+    }
+
+    func textSize(relativeTo systemSize: DynamicTypeSize) -> DynamicTypeSize {
+        guard self != .medium, !systemSize.isAccessibilitySize else { return systemSize }
+        let sizes: [DynamicTypeSize] = [.xSmall, .small, .medium, .large, .xLarge, .xxLarge, .xxxLarge]
+        guard let index = sizes.firstIndex(of: systemSize) else { return systemSize }
+        let offset = self == .small ? -1 : 1
+        return sizes[min(sizes.count - 1, max(0, index + offset))]
+    }
+
+    func tileColumns(minimum: CGFloat, spacing: CGFloat = 12, textSize: DynamicTypeSize) -> [GridItem] {
+        if textSize.isAccessibilitySize {
+            return [GridItem(.flexible())]
+        }
+        let textAllowance: CGFloat = textSize >= .xxLarge ? 1.2 : 1
+        return [GridItem(.adaptive(minimum: points(minimum) * textAllowance), spacing: spacing)]
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var samaeInterfaceSize: AppInterfaceSize = .medium
+}
+
+private struct AdaptiveSamaePicker: ViewModifier {
+    @Environment(\.samaeInterfaceSize) private var size
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    func body(content: Content) -> some View {
+        if size == .large || textSize >= .xLarge {
+            content.pickerStyle(.menu)
+        } else {
+            content.pickerStyle(.segmented)
+        }
+    }
+}
+
+extension View {
+    func samaeAdaptivePicker() -> some View { modifier(AdaptiveSamaePicker()) }
+}
+
 enum ThemeStyle {
     static let buttonStyleKey = "Samae.buttonStyle"
     static let buttonOpacityKey = "Samae.buttonOpacity"
@@ -301,13 +361,14 @@ struct SamaeActionStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlSize) private var controlSize
+    @Environment(\.samaeInterfaceSize) private var interfaceSize
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.semibold))
             .multilineTextAlignment(.center)
-            .padding(.horizontal, controlSize == .small ? 10 : 16)
-            .padding(.vertical, controlSize == .small ? 6 : 10)
+            .padding(.horizontal, interfaceSize.points(controlSize == .small ? 10 : 16))
+            .padding(.vertical, interfaceSize.points(controlSize == .small ? 6 : 10))
             .frame(minHeight: controlSize == .small ? 34 : 44)
             .samaeActionSurface(prominent: prominent, destructive: configuration.role == .destructive)
             .opacity(enabled ? (configuration.isPressed ? 0.72 : 1) : 0.45)

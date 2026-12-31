@@ -107,6 +107,19 @@ BOOL hd_has_carrier(void) {
 /// Reads the entitlements of the running process and the embedded provisioning
 /// profile. A refused XPC lookup can then be told apart from a signature that
 /// simply lacks `com.apple.developer.siri`, which no amount of retrying fixes.
+static BOOL HDEntitlementBool(CFTypeRef task,
+    CFTypeRef (*copyValue)(CFTypeRef, CFStringRef, CFTypeRef *),
+    CFStringRef key) {
+    CFTypeRef value = copyValue(task, key, NULL);
+    if (!value) return NO;
+    BOOL enabled = YES;
+    if ([(__bridge id)value isKindOfClass:[NSNumber class]]) {
+        enabled = [(__bridge NSNumber *)value boolValue];
+    }
+    CFRelease(value);
+    return enabled;
+}
+
 NSDictionary *hd_signing_info(void) {
     NSMutableDictionary *info = [NSMutableDictionary dictionary];
 
@@ -120,6 +133,7 @@ NSDictionary *hd_signing_info(void) {
     NSString *siri = @"unknown";
     NSString *team = @"";
     NSString *appID = @"";
+    NSMutableArray<NSString *> *capabilities = [NSMutableArray array];
     if (createFromSelf && copyValue) {
         CFTypeRef task = createFromSelf(kCFAllocatorDefault);
         if (task) {
@@ -146,6 +160,30 @@ NSDictionary *hd_signing_info(void) {
                 if ([(__bridge id)appValue isKindOfClass:[NSString class]])
                     appID = [NSString stringWithString:(__bridge NSString *)appValue];
                 CFRelease(appValue);
+            }
+
+            struct { CFStringRef key; NSString *name; } boolCaps[] = {
+                {CFSTR("platform-application"), @"platform"},
+                {CFSTR("com.apple.private.security.no-sandbox"), @"noSandbox"},
+                {CFSTR("com.apple.private.security.no-container"), @"noContainer"},
+                {CFSTR("task_for_pid-allow"), @"taskForPid"},
+                {CFSTR("get-task-allow"), @"getTaskAllow"},
+                {CFSTR("com.apple.developer.kernel.extended-virtual-addressing"), @"kernelVA"},
+                {CFSTR("com.apple.developer.kernel.increased-memory-limit"), @"moreMemory"},
+            };
+            for (NSUInteger i = 0; i < sizeof(boolCaps) / sizeof(boolCaps[0]); i++) {
+                if (HDEntitlementBool(task, copyValue, boolCaps[i].key)) {
+                    [capabilities addObject:boolCaps[i].name];
+                }
+            }
+            CFTypeRef iokit = copyValue(task,
+                CFSTR("com.apple.security.exception.iokit-user-client-class"), NULL);
+            if (iokit) {
+                if ([(__bridge id)iokit isKindOfClass:[NSArray class]] &&
+                    [(__bridge NSArray *)iokit containsObject:@"H11ANEInDirectPathClient"]) {
+                    [capabilities addObject:@"aneIOKit"];
+                }
+                CFRelease(iokit);
             }
             CFRelease(task);
         }
@@ -177,10 +215,18 @@ NSDictionary *hd_signing_info(void) {
     info[@"bundleMismatch"] = @(bundleMismatch);
     info[@"profilePresent"] = @(profile.length > 0);
     info[@"profileHasSiri"] = @(profileHasSiri);
-    info[@"summary"] = [NSString stringWithFormat:@"siri=%@ team=%@ appid=%@ bundleMatch=%@ profile=%@ siriInProfile=%@",
+    info[@"capabilities"] = [capabilities copy];
+#if defined(__arm64e__)
+    NSString *arch = @"arm64e";
+#else
+    NSString *arch = @"arm64";
+#endif
+    info[@"summary"] = [NSString stringWithFormat:
+        @"siri=%@ team=%@ appid=%@ bundleMatch=%@ profile=%@ siriInProfile=%@ arch=%@ caps=%@",
         siri, team.length ? team : @"-", appID.length ? appID : @"-",
         bundleMismatch ? @"NO" : @"yes",
-        profile.length ? @"yes" : @"no", profileHasSiri ? @"yes" : @"no"];
+        profile.length ? @"yes" : @"no", profileHasSiri ? @"yes" : @"no",
+        arch, capabilities.count ? [capabilities componentsJoinedByString:@","] : @"none"];
     return info;
 }
 

@@ -76,21 +76,21 @@ struct VideoEditorView: View {
         let isLandscapeSim = (canvasProfile == .duoDualScreen && previewDuoSurface == .innerUnfolded)
         ScrollView {
             VStack(spacing: 20) {
-                Picker("", selection: $canvasProfile) {
+                Picker(L("Display"), selection: $canvasProfile) {
                     ForEach(CanvasDisplayProfile.allCases) { profile in
                         Text(profile.shortBadgeTitle).tag(profile)
                     }
                 }
-                .pickerStyle(.segmented)
+                .samaeAdaptivePicker()
                 .padding(.top, 4)
 
                 if canvasProfile == .duoDualScreen {
-                    Picker("", selection: $previewDuoSurface) {
+                    Picker(L("Preview"), selection: $previewDuoSurface) {
                         ForEach(DuoScreenSurface.allCases) { surface in
                             Text(surface.localizedTitle).tag(surface)
                         }
                     }
-                    .pickerStyle(.segmented)
+                    .samaeAdaptivePicker()
                 }
 
                 // 1. Live Animated Simulator
@@ -280,7 +280,7 @@ struct VideoEditorView: View {
                             .font(.title2)
                             .foregroundStyle(Color.accentColor)
                         Text(L("Photos / Live Photo"))
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.footnote.weight(.semibold))
                             .foregroundStyle(.primary)
                     }
                     .frame(maxWidth: .infinity)
@@ -297,7 +297,7 @@ struct VideoEditorView: View {
                             .font(.title2)
                             .foregroundStyle(Color.accentColor)
                         Text(L("Import MP4 / MOV"))
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.footnote.weight(.semibold))
                             .foregroundStyle(.primary)
                     }
                     .frame(maxWidth: .infinity)
@@ -378,33 +378,21 @@ struct VideoEditorView: View {
                         Text(mode.title).tag(mode)
                     }
                 }
-                .pickerStyle(.segmented)
+                .samaeAdaptivePicker()
 
-                HStack {
-                    Text(L("Target FPS"))
-                        .font(.subheadline.weight(.medium))
-                    Spacer()
-                    Picker("FPS", selection: $targetFPS) {
-                        Text("12 FPS").tag(12)
-                        Text("18 FPS").tag(18)
-                        Text("24 FPS").tag(24)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 210)
+                Picker(L("Target FPS"), selection: $targetFPS) {
+                    Text("12 FPS").tag(12)
+                    Text("18 FPS").tag(18)
+                    Text("24 FPS").tag(24)
                 }
+                .pickerStyle(.menu)
 
-                HStack {
-                    Text(L("Max Length"))
-                        .font(.subheadline.weight(.medium))
-                    Spacer()
-                    Picker("Duration", selection: $maxDuration) {
-                        Text("3s").tag(3.0)
-                        Text("5s").tag(5.0)
-                        Text("8s").tag(8.0)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 190)
+                Picker(L("Max Length"), selection: $maxDuration) {
+                    Text("3s").tag(3.0)
+                    Text("5s").tag(5.0)
+                    Text("8s").tag(8.0)
                 }
+                .pickerStyle(.menu)
 
                 Toggle(isOn: $highQuality) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -479,10 +467,10 @@ struct VideoEditorView: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: p.symbol)
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.footnote.weight(.semibold))
                                     .foregroundStyle(active ? .white : p.accentColor)
                                 Text(p.title)
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.footnote.weight(.semibold))
                                     .foregroundStyle(active ? .white : .primary)
                             }
                             .padding(.horizontal, 13)
@@ -514,10 +502,10 @@ struct VideoEditorView: View {
                         ProgressView().tint(.primary)
                     } else {
                         Image(systemName: "iphone.and.arrow.forward")
-                            .font(.system(size: 17, weight: .bold))
+                            .font(.body.weight(.bold))
                     }
                     Text(L("1-Tap Apply to Lock Screen"))
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.callout.weight(.bold))
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 15)
@@ -531,7 +519,7 @@ struct VideoEditorView: View {
                     buildAndExportVideo()
                 } label: {
                     Label(L("Export .tendies"), systemImage: "square.and.arrow.up")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)
                         .samaeActionSurface(14)
@@ -543,7 +531,7 @@ struct VideoEditorView: View {
                     buildVideoToVaultOnly()
                 } label: {
                     Label(L("Save to Vault"), systemImage: "tray.and.arrow.down.fill")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)
                         .samaeActionSurface(14)

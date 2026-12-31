@@ -10,6 +10,8 @@ import UIKit
 
 struct TendiesDetailSheet: View {
     let item: TendiesVaultItem
+    @Environment(\.samaeInterfaceSize) private var interfaceSize
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.dismiss) private var dismiss
 
     @ObservedObject private var localization = SamaeLocalization.shared
@@ -40,12 +42,19 @@ struct TendiesDetailSheet: View {
         return item.targetExtension.displayName
     }
 
+    private var headerLayout: AnyLayout {
+        if interfaceSize == .large || textSize >= .xLarge {
+            return AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+        }
+        return AnyLayout(HStackLayout(spacing: 14))
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     // Header Card
-                    HStack(spacing: 14) {
+                    headerLayout {
                         if let thumb = vault.thumbnailImage(for: item) {
                             Color.clear
                                 .frame(width: 68, height: 142)
@@ -77,7 +86,7 @@ struct TendiesDetailSheet: View {
 
                             Text(item.title)
                                 .font(.title3.weight(.bold))
-                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
 
                             Text(item.subtitleSummary)
                                 .font(.caption)
@@ -86,7 +95,7 @@ struct TendiesDetailSheet: View {
                             Text(extensionSummaryText)
                                 .font(.caption2.weight(.medium))
                                 .foregroundStyle(.secondary)
-                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer()
                     }
@@ -269,9 +278,10 @@ struct TendiesDetailSheet: View {
                                                     .background(pair.name.hasPrefix("particle_") ? Color(white: 0.12) : Color.black.opacity(0.08))
                                                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                                 Text(pair.name)
-                                                    .font(.system(size: 10, design: .monospaced))
+                                                    .font(.caption2.monospaced())
                                                     .foregroundStyle(.secondary)
-                                                    .lineLimit(1)
+                                                    .multilineTextAlignment(.center)
+                                                    .fixedSize(horizontal: false, vertical: true)
                                                     .frame(width: 88)
                                             }
                                         }

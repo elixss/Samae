@@ -290,7 +290,7 @@ enum NativeRingtoneStore {
     }
 
     private static func openLibrary(writable: Bool) throws -> Library {
-        try Hotd0g.grant(mediaRoot, writable: writable)
+        try Hotd0g.grant(mediaRoot)
         let itunesFD = try openDirectory(itunesPath)
         do {
             let tonesFD = try openDirectory(ringtonesPath)
@@ -340,7 +340,7 @@ enum NativeRingtoneStore {
     }
 
     private static func openRecoveryLibrary() throws -> RecoveryLibrary {
-        try Hotd0g.grant(mediaRoot, writable: true)
+        try Hotd0g.grant(mediaRoot)
         let itunesFD = try openDirectory(itunesPath)
         do {
             let tonesFD = try openDirectory(ringtonesPath)

@@ -3,8 +3,10 @@
 //  ToneStore.swift
 //  Silence the call-recording disclosure tones, with backup / restore / lock.
 //
-//  Approach and the silent tone assets come from LinkPass888/AirBeep (GPL-3.0),
-//  which in turn credits YiHoooong/AirliftSilence. The disclosure tones live in
+//  New silence matches the device's own tone: its container, sample rate,
+//  channel count and duration. The approach follows Regitela by ichitaso
+//  (GPL-3.0), with AirBeep by LinkPass888 and AirliftSilence by YiHoooong for
+//  the call-tone idea. The disclosure tones live in
 //  /private/var/mobile/Library/CallServices/Greetings/default, reached through
 //  the same hotd0g Library route as the Wallet card files.
 //
@@ -15,7 +17,6 @@ enum ToneStoreError: LocalizedError {
     case lease(String)
     case io(String)
     case missingBackup
-    case missingAsset
     case locked
 
     var errorDescription: String? {
@@ -23,7 +24,6 @@ enum ToneStoreError: LocalizedError {
         case .lease(let s): return L("Could not obtain access: ") + s
         case .io(let s): return L("Read/write failed: ") + s
         case .missingBackup: return L("No original tone backup is available.")
-        case .missingAsset: return L("The bundled silent tones are missing.")
         case .locked: return L("The tone files are locked. Unlock them first.")
         }
     }
@@ -32,7 +32,6 @@ enum ToneStoreError: LocalizedError {
 struct ToneFileSpec {
     let name: String
     let systemPath: String
-    let resource: String
     let ext: String
     let optional: Bool
 }
@@ -41,18 +40,18 @@ final class ToneStore {
     static let shared = ToneStore()
 
     private let fm = FileManager.default
-    let accessMethod = "hotd0g · AirBeep shim"
+    var accessMethod: String { Hotd0g.accessRouteDescription }
 
     let files: [ToneFileSpec] = [
         ToneFileSpec(name: "StartDisclosureWithTone.m4a",
                      systemPath: "/private/var/mobile/Library/CallServices/Greetings/default/StartDisclosureWithTone.m4a",
-                     resource: "AirBeepStartSilence", ext: "m4a", optional: false),
+                     ext: "m4a", optional: false),
         ToneFileSpec(name: "StartDisclosure.caf",
                      systemPath: "/private/var/mobile/Library/CallServices/Greetings/default/StartDisclosure.caf",
-                     resource: "AirBeepStartSilence", ext: "caf", optional: true),
+                     ext: "caf", optional: true),
         ToneFileSpec(name: "StopDisclosure.caf",
                      systemPath: "/private/var/mobile/Library/CallServices/Greetings/default/StopDisclosure.caf",
-                     resource: "AirBeepStopSilence", ext: "caf", optional: true),
+                     ext: "caf", optional: false),
     ]
 
     private var backupDir: URL {
@@ -66,9 +65,19 @@ final class ToneStore {
         files.contains { !$0.optional && fm.fileExists(atPath: backupDir.appendingPathComponent($0.name).path) }
     }
 
-    private func silentData(_ spec: ToneFileSpec) -> Data? {
-        guard let url = Bundle.main.url(forResource: spec.resource, withExtension: spec.ext) else { return nil }
-        return try? Data(contentsOf: url)
+    private func isSilent(_ data: Data, _ spec: ToneFileSpec) -> Bool {
+        SamaeCallToneDataIsSilent(data, spec.ext)
+    }
+
+    private func matchingSilence(for data: Data, spec: ToneFileSpec) throws -> Data {
+        var error: NSError?
+        guard let silent = SamaeCallToneSilenceMatching(data, spec.ext, &error),
+              !silent.isEmpty else {
+            throw ToneStoreError.io(
+                (error?.localizedDescription ?? L("Could not generate matching silence."))
+                + " (" + spec.name + ")")
+        }
+        return silent
     }
 
     /// Safely reads a tone file, returning `nil` if absent or replaced with a directory by another tool.
@@ -87,7 +96,7 @@ final class ToneStore {
         }
     }
 
-    /// True when every present, readable tone equals the bundled silence.
+    /// True when every present, readable tone decodes to silence.
     func isSilenced() -> Bool {
         var sawOne = false
         for spec in files {
@@ -96,9 +105,8 @@ final class ToneStore {
                 if spec.optional { continue }
                 return false
             }
-            guard let silent = silentData(spec) else { return false }
             sawOne = true
-            if bytes != silent { return false }
+            if !isSilent(bytes, spec) { return false }
         }
         return sawOne
     }
@@ -120,6 +128,10 @@ final class ToneStore {
             guard let data = try readToneFile(spec.systemPath) else {
                 continue // absent (optional tone or not shipped)
             }
+            if isSilent(data, spec) {
+                log("\(spec.name) is already silent; not saving it as the original")
+                continue
+            }
             try data.write(to: dest, options: .atomic)
             log("backed up \(spec.name)")
         }
@@ -129,24 +141,43 @@ final class ToneStore {
         SamaeLog.shared.append("[tones] silence requested")
         if isLocked() { throw ToneStoreError.locked }
         try backupIfNeeded(log)
-        var silencedCount = 0
+        var sawOne = false
         for spec in files {
-            guard (try readToneFile(spec.systemPath)) != nil else {
+            let currentData: Data?
+            do {
+                currentData = try readToneFile(spec.systemPath)
+            } catch {
+                throw ToneStoreError.io(spec.name + ": " + error.localizedDescription)
+            }
+            guard let current = currentData else {
                 if spec.optional { continue }
                 throw ToneStoreError.io(spec.name + " " + L("is missing"))
             }
-            guard let silent = silentData(spec) else {
-                if spec.optional { continue }
-                throw ToneStoreError.missingAsset
+            sawOne = true
+            if isSilent(current, spec) {
+                log("\(spec.name) is already silent")
+                continue
             }
+            let silent = try matchingSilence(for: current, spec: spec)
             try Hotd0g.write(spec.systemPath, silent)
-            if try readToneFile(spec.systemPath) != silent {
+            let writtenData: Data?
+            do {
+                writtenData = try readToneFile(spec.systemPath)
+            } catch {
+                try? Hotd0g.write(spec.systemPath, current)
+                throw ToneStoreError.io(spec.name + ": " + error.localizedDescription)
+            }
+            guard let written = writtenData, written == silent else {
                 throw ToneStoreError.io(L("verification failed: ") + spec.name)
             }
-            silencedCount += 1
+            guard isSilent(written, spec) else {
+                // Never leave a non-silent or half-understood file behind.
+                try? Hotd0g.write(spec.systemPath, current)
+                throw ToneStoreError.io(L("the generated silence did not verify: ") + spec.name)
+            }
             log("silenced \(spec.name)")
         }
-        if silencedCount == 0 {
+        if !sawOne {
             throw ToneStoreError.io(L("No modifiable disclosure tone files were found."))
         }
     }
@@ -154,25 +185,60 @@ final class ToneStore {
     func restore(log: (String) -> Void) throws {
         SamaeLog.shared.append("[tones] restore requested")
         if isLocked() { throw ToneStoreError.locked }
-        // Check every available original before starting a potentially partial restore.
-        var originals: [(ToneFileSpec, Data)] = []
+        // Only a tone that is still silent is ours to replace. A newer original
+        // installed by an iOS update is left alone.
+        var originals: [(ToneFileSpec, Data, Data)] = []
         var missing: [String] = []
+        var newerOriginals = 0
+        var sawOne = false
         for spec in files {
-            let src = backupDir.appendingPathComponent(spec.name)
-            guard let data = try StoredFile.readIfPresent(src), !data.isEmpty else {
-                if !spec.optional || fm.fileExists(atPath: src.path) {
-                    missing.append(spec.name)
-                }
+            let currentData: Data?
+            do {
+                currentData = try readToneFile(spec.systemPath)
+            } catch {
+                throw ToneStoreError.io(spec.name + ": " + error.localizedDescription)
+            }
+            guard let current = currentData else {
+                if !spec.optional { missing.append(spec.name) }
                 continue
             }
-            originals.append((spec, data))
+            sawOne = true
+            if !isSilent(current, spec) {
+                newerOriginals += 1
+                log("\(spec.name) is not silent (probably a newer original); left unchanged")
+                continue
+            }
+            let src = backupDir.appendingPathComponent(spec.name)
+            guard let data = try StoredFile.readIfPresent(src), !data.isEmpty else {
+                missing.append(spec.name)
+                continue
+            }
+            if isSilent(data, spec) {
+                log("the backup for \(spec.name) is itself silent; refusing to restore it")
+                missing.append(spec.name)
+                continue
+            }
+            originals.append((spec, current, data))
         }
-        guard !originals.isEmpty else {
-            throw ToneStoreError.missingBackup
+        if originals.isEmpty {
+            if !missing.isEmpty {
+                throw ToneStoreError.io(missing.joined(separator: ", ") + " " + L("is missing"))
+            }
+            guard sawOne || newerOriginals > 0 else { throw ToneStoreError.missingBackup }
+            log("no silenced tone needed restoring")
+            return
         }
-        for (spec, data) in originals {
+        for (spec, current, data) in originals {
             try Hotd0g.write(spec.systemPath, data)
-            guard try readToneFile(spec.systemPath) == data else {
+            let writtenData: Data?
+            do {
+                writtenData = try readToneFile(spec.systemPath)
+            } catch {
+                try? Hotd0g.write(spec.systemPath, current)
+                throw ToneStoreError.io(spec.name + ": " + error.localizedDescription)
+            }
+            guard let written = writtenData, written == data else {
+                try? Hotd0g.write(spec.systemPath, current)
                 throw ToneStoreError.io(L("verification failed: ") + spec.name)
             }
             log("restored \(spec.name)")

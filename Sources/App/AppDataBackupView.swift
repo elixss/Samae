@@ -76,7 +76,7 @@ struct AppDataBackupView: View {
                     .disabled(scanning || recovering)
             }
         }
-        .task { if apps.isEmpty && !Hotd0g.usesMobileHelperOn17PM { scan() } }
+        // App discovery is explicit: it can request a Terminus session.
         .confirmationDialog(L("Scan installed apps now?"),
                             isPresented: $confirmScan, titleVisibility: .visible) {
             Button(L("Scan apps")) { scan() }
@@ -104,8 +104,7 @@ struct AppDataBackupView: View {
     }
 
     private func startScan() {
-        if Hotd0g.usesMobileHelperOn17PM && !TerminusAccess.isActive &&
-            !samae_animation_speed_requires_reboot() {
+        if SamaeTerminusAccess.shouldUseTerminus && !SamaeTerminusAccess.isActive {
             confirmScan = true
         } else {
             scan()

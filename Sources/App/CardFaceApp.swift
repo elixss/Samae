@@ -9,13 +9,13 @@ import UniformTypeIdentifiers
 
 @main
 struct SamaeApp: App {
+    @UIApplicationDelegateAdaptor(SamaeAppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel()
     @StateObject private var springboard = SpringBoardModel()
     @StateObject private var statusBar = StatusBarModel()
     @StateObject private var tones = ToneModel()
     @StateObject private var iconTheme = IconThemeModel()
     @StateObject private var badges = BadgeModel()
-    @StateObject private var updates = UpdateModel()
     @StateObject private var localization = LocalizationManager.shared
 
     init() {
@@ -42,7 +42,6 @@ struct SamaeApp: App {
                 .environmentObject(tones)
                 .environmentObject(iconTheme)
                 .environmentObject(badges)
-                .environmentObject(updates)
                 .environment(\.locale, localization.code.isEmpty
                              ? Locale.autoupdatingCurrent
                              : Locale(identifier: localization.code))

@@ -9,6 +9,8 @@
 import SwiftUI
 
 struct PosterStyleSectionView: View {
+    @Environment(\.samaeInterfaceSize) private var interfaceSize
+    @Environment(\.dynamicTypeSize) private var textSize
     @Binding var enableGyroParallax: Bool
     @Binding var gyroIntensity: Double
     @Binding var posterStyle: PosterStyleSpec
@@ -36,7 +38,7 @@ struct PosterStyleSectionView: View {
                     .font(.headline)
                 Spacer()
                 Text("120Hz")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.caption2.weight(.bold))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(Color.purple.opacity(0.16), in: Capsule())
@@ -166,7 +168,7 @@ struct PosterStyleSectionView: View {
                     )
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
 
                     Spacer()
 
@@ -209,7 +211,7 @@ struct PosterStyleSectionView: View {
                                             .fontWidth(font.fontWidth)
                                             .tracking(font.letterSpacing * 0.5)
                                         Text(font.title)
-                                            .font(.system(size: 10, weight: .semibold))
+                                            .font(.caption2.weight(.semibold))
                                     }
                                     .frame(width: 72, height: 52)
                                     .background(
@@ -279,7 +281,7 @@ struct PosterStyleSectionView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
 
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                    LazyVGrid(columns: interfaceSize.tileColumns(minimum: 138, spacing: 8, textSize: textSize), spacing: 8) {
                         ForEach(HomeScreenPairingMode.allCases) { mode in
                             let selected = posterStyle.homePairing == mode
                             Button {
@@ -292,12 +294,12 @@ struct PosterStyleSectionView: View {
                                             .font(.caption.weight(.bold))
                                         Text(mode.title)
                                             .font(.caption.weight(.bold))
-                                            .lineLimit(1)
+                                            .fixedSize(horizontal: false, vertical: true)
                                     }
                                     Text(mode.subtitle)
-                                        .font(.system(size: 10))
+                                        .font(.caption2)
                                         .foregroundStyle(selected ? .white.opacity(0.86) : .secondary)
-                                        .lineLimit(2)
+                                        .fixedSize(horizontal: false, vertical: true)
                                         .multilineTextAlignment(.leading)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)

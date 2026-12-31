@@ -18,7 +18,7 @@
 //       Apple catalogs that don't ship signed OTAs — the strongest block
 //       Samae can do without a kexploit.
 //
-//  Based on the public-domain disable logic in rooootdev/lara (ota.m).
+//  Based on public-domain OTA disable logic.
 //
 
 import Foundation
@@ -84,5 +84,58 @@ enum OTAStore {
             mgOK = try MobileGestaltStore.apply(set: [:], remove: Set(mgInternalKeys), log: log)
         }
         return (prefsOK, mgOK)
+    }
+
+    // MARK: - Apple TV (tvOS seed) MobileAsset profile
+
+    /// Redirects MobileAsset to a tvOS seed catalog (and sets the companion
+    /// seed/audience keys) so iOS finds no applicable OTA. Mirrors the Apple TV
+    /// beta configuration profile.
+    static let tvSeedURL = "https://mesu.apple.com/assets/tvOS26DeveloperSeed"
+    static let tvAssetAudience = "0fded8f8-415e-4dd2-8924-02fd0fcd4f74"
+
+    static var tvProfileChanges: [PlistDomain: [String: Any]] {
+        [
+            .globalPreferences: ["SeedGroup": "PublicBeta"],
+            .seeding: ["SeedProgram": "AppleSeed"],
+            .feedbackAssistant: ["SBIconVisibility": NSNumber(value: true)],
+            .mobileAsset: [
+                "MobileAssetAssetAudience": tvAssetAudience,
+                "MobileAssetSUAllowOSVersionChange": NSNumber(value: false),
+                "MobileAssetSUAllowSameVersionFullReplacement": NSNumber(value: false),
+                "MobileAssetServerURL-com.apple.MobileAsset.MobileSoftwareUpdate.UpdateBrain": tvSeedURL,
+                "MobileAssetServerURL-com.apple.MobileAsset.RecoveryOSUpdate": tvSeedURL,
+                "MobileAssetServerURL-com.apple.MobileAsset.RecoveryOSUpdateBrain": tvSeedURL,
+                "MobileAssetServerURL-com.apple.MobileAsset.SoftwareUpdate": tvSeedURL,
+            ],
+        ]
+    }
+
+    /// True when the MobileAsset SoftwareUpdate server URL points at a tvOS seed.
+    static var isTVProfileBlocked: Bool {
+        let key = "MobileAssetServerURL-com.apple.MobileAsset.SoftwareUpdate"
+        return (PlistStore.shared.value(forKey: key, domain: .mobileAsset) as? String)?
+            .localizedCaseInsensitiveContains("tvos") == true
+    }
+
+    /// Applies (or removes) the Apple TV profile across its four domains.
+    /// Returns true when every write stuck. Throws on fatal IO failure.
+    @discardableResult
+    static func applyTVProfile(_ enable: Bool, log: @escaping (String) -> Void) throws -> Bool {
+        var ok = true
+        for (domain, keys) in tvProfileChanges {
+            var changes: [String: Any?] = [:]
+            for (k, v) in keys {
+                // updateValue keeps a nil value in the dict (subscript = nil would
+                // drop the key, so unblock would send PlistStore nothing to clear).
+                let val: Any? = enable ? v : nil
+                changes.updateValue(val, forKey: k)
+            }
+            do {
+                let reverted = try PlistStore.shared.write(domain, changes: changes, log: log)
+                if reverted && enable { ok = false }
+            } catch { ok = false; log("\(domain.rawValue): \(error)") }
+        }
+        return ok
     }
 }

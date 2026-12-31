@@ -80,7 +80,7 @@ struct CarPlayWallpaperTool: View {
                         Text(o.label).tag(o.rawValue)
                     }
                 }
-                .pickerStyle(.segmented)
+                .samaeAdaptivePicker()
             } header: {
                 Text(L("Settings"))
             } footer: {
@@ -146,7 +146,7 @@ struct CarPlayWallpaperTool: View {
             .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.appearance == .dark ? L("Dark") : (item.appearance == .light ? L("Light") : item.fileName))
-                Text(verbatim: item.fileName).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                Text(verbatim: item.fileName).font(.caption2.monospaced()).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             if CarPlayWallpaperStore.hasBackup(item.fileName) {

@@ -73,8 +73,14 @@ final class AppSourceManager: ObservableObject {
 
     @Published var repoSlug: String {
         didSet {
+            let previous = Self.currentEffectiveRepoSlug()
             let trimmed = repoSlug.trimmingCharacters(in: .whitespacesAndNewlines)
             UserDefaults.standard.set(trimmed.isEmpty ? Self.defaultRepoSlug : trimmed, forKey: "samae_source_repo_slug")
+            if previous != normalizedSlug {
+                latestRelease = nil
+                hasNewerUpdate = false
+                lastCheckStatus = ""
+            }
         }
     }
 
@@ -88,6 +94,23 @@ final class AppSourceManager: ObservableObject {
     @Published private(set) var latestRelease: RemoteVersionInfo?
     @Published private(set) var hasNewerUpdate: Bool = false
     @Published private(set) var lastCheckStatus: String = ""
+    @Published private var dismissedUpdate = UserDefaults.standard.string(forKey: "Samae.update.dismissedSourceVersion")
+
+    var bannerVersion: String? {
+        guard hasNewerUpdate, let latestRelease, dismissedUpdate != updateID(latestRelease) else { return nil }
+        return latestRelease.version
+    }
+
+    func dismissUpdateBanner() {
+        guard let latestRelease else { return }
+        let identifier = updateID(latestRelease)
+        UserDefaults.standard.set(identifier, forKey: "Samae.update.dismissedSourceVersion")
+        dismissedUpdate = identifier
+    }
+
+    private func updateID(_ release: RemoteVersionInfo) -> String {
+        "\(normalizedSlug)|\(release.version)|\(release.buildVersion ?? "")"
+    }
 
     /// Samae ships GitHub-direct only; CN mirrors were removed.
     nonisolated static var prefersCNMirror: Bool { false }
@@ -161,45 +184,48 @@ final class AppSourceManager: ObservableObject {
         }
     }
 
-    func checkForUpdates() {
+    func checkIfDue() async {
+        let defaults = UserDefaults.standard
+        let sameSource = defaults.string(forKey: "Samae.update.lastSource") == normalizedSlug
+        let recent = Date().timeIntervalSince1970 - defaults.double(forKey: "Samae.update.lastCheck") < 6 * 60 * 60
+        if !sameSource || !recent {
+            await checkForUpdates(manual: false)
+        }
+    }
+
+    func checkForUpdates(manual: Bool = true) async {
         guard !isCheckingUpdate else { return }
         isCheckingUpdate = true
+        defer { isCheckingUpdate = false }
         lastCheckStatus = ""
-        hasNewerUpdate = false
-        latestRelease = nil
 
         let base = rawBase
+        let source = normalizedSlug
+        let token = githubToken
         let candidateURLs = ["\(base)/repo/apps.json", "\(base)/repo.json"]
         let currentVer = SamaeDevice.appVersion
         let currentBuild = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "1"
         let bundleID = Bundle.main.bundleIdentifier ?? "com.hitori.samae"
 
-        Task.detached(priority: .userInitiated) {
-            let fetched = await Self.fetchLatestFromCandidates(candidateURLs, bundleID: bundleID)
-            await MainActor.run {
-                self.isCheckingUpdate = false
-                guard self.rawBase == base else {
-                    self.lastCheckStatus = "Source changed. Check again."
-                    return
-                }
-                switch fetched {
-                case .success(let info):
-                    self.latestRelease = info
-                    let newer = Self.isRemoteNewer(remoteVer: info.version, remoteBuild: info.buildVersion,
-                                                   localVer: currentVer, localBuild: currentBuild)
-                    self.hasNewerUpdate = newer
-                    if newer {
-                        self.lastCheckStatus = "New version v\(info.version) available (current v\(currentVer))"
-                        SamaeHaptics.notify(.success)
-                    } else {
-                        self.lastCheckStatus = "You are up to date (v\(currentVer))"
-                        SamaeHaptics.selection()
-                    }
-                case .failure(let err):
-                    self.lastCheckStatus = err.localizedDescription
-                    SamaeHaptics.notify(.warning)
-                }
+        let fetched = await Self.fetchLatestFromCandidates(candidateURLs, bundleID: bundleID)
+        guard !Task.isCancelled, rawBase == base, githubToken == token else { return }
+        UserDefaults.standard.set(source, forKey: "Samae.update.lastSource")
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "Samae.update.lastCheck")
+        switch fetched {
+        case .success(let info):
+            latestRelease = info
+            hasNewerUpdate = Self.isRemoteNewer(remoteVer: info.version, remoteBuild: info.buildVersion,
+                                               localVer: currentVer, localBuild: currentBuild)
+            if hasNewerUpdate {
+                lastCheckStatus = String(format: L("Update available: %@"), info.version)
+                if manual { SamaeHaptics.notify(.success) }
+            } else {
+                lastCheckStatus = String(format: L("You are up to date (v%@)"), currentVer)
+                if manual { SamaeHaptics.selection() }
             }
+        case .failure(let error):
+            lastCheckStatus = error.localizedDescription
+            if manual { SamaeHaptics.notify(.warning) }
         }
     }
 

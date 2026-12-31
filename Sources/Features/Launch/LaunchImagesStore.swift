@@ -2,17 +2,14 @@
 //
 //  LaunchImagesStore.swift
 //  Replaces an app's launch image — the static snapshot iOS shows while the app
-//  starts. It lives in the app's data container at
-//  Library/SplashBoard/Snapshots/<bundleID> - {DEFAULT GROUP}/ and is stored as
-//  Apple's AAPL/KTX container or a plain PNG/JPEG. Uses Samae's own access:
-//  AppCatalog for the app list, Hotd0g for sandbox-escaped reads and writes.
+//  starts. App snapshots live in private containers or the shared SplashBoard
+//  cache. Both locations can contain Apple AAPL/KTX snapshots or PNG/JPEG files.
 //
 
 import Foundation
 import UIKit
 import CoreGraphics
 import ImageIO
-import UniformTypeIdentifiers
 
 // MARK: - Model
 
@@ -28,11 +25,16 @@ struct LaunchImageSlot: Identifiable, Hashable {
     let width: Int                // pixel size of the original
     let height: Int
     let bytes: Int64
+    let isSystemSnapshot: Bool
+    let groupName: String
     var id: String { path }
+    var isDownscaled: Bool { (path as NSString).deletingLastPathComponent.hasSuffix("/downscaled") }
+    var canReplace: Bool { width > 0 && height > 0 }
+
 }
 
 enum LaunchImagesError: LocalizedError {
-    case noImages, encodeFailed, tooLarge, notFound
+    case noImages, encodeFailed, tooLarge, notFound, unsupportedFormat, verificationFailed
 
     var errorDescription: String? {
         switch self {
@@ -40,6 +42,8 @@ enum LaunchImagesError: LocalizedError {
         case .encodeFailed: return L("This image could not be used. Choose another image.")
         case .tooLarge:     return L("The image is too large to replace this launch snapshot.")
         case .notFound:     return L("That launch snapshot no longer exists.")
+        case .unsupportedFormat: return L("This device cannot encode the original snapshot format.")
+        case .verificationFailed: return L("The replacement could not be verified. The original backup is available.")
         }
     }
 }
@@ -73,125 +77,244 @@ enum LaunchImagesStore {
         let unavailableCount: Int
     }
 
-    static func scanInstalled(progress: (Int, Int) -> Void) throws -> ScanResult {
-        var seen = Set<String>()
-        let apps = AppCatalog.entries().compactMap { entry -> LaunchImageApp? in
-            let id = entry.bundleID
-            guard id.contains("."), !id.hasPrefix("com.apple."), !id.contains("/"), seen.insert(id).inserted
-            else { return nil }
-            return LaunchImageApp(bundleID: id, name: entry.name.isEmpty ? id : entry.name)
-        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    private static let sharedRoot = "/private/var/mobile/Library/SplashBoard/Snapshots"
 
-        progress(0, apps.count)
-        let index = try ContainerLookup.readableContainers(at: ContainerLookup.dataRoot,
-                                                           knownApps: Set(apps.map(\.bundleID)))
-        var matches: [Match] = []
+    static func scanInstalled(progress: (Int, Int) -> Void) throws -> ScanResult {
+        let names = AppCatalog.nameByBundleID()
+        let userIDs = Set(names.keys.filter { isBundleID($0) && !$0.hasPrefix("com.apple.") })
+        let shared: [String]
         var unavailable = 0
+        do {
+            shared = try sharedBundleIDs(at: sharedRoot, requestAccess: true)
+        } catch {
+            shared = []
+            unavailable += 1
+        }
+
+        let ids = userIDs.union(shared)
+        let apps = ids.map { LaunchImageApp(bundleID: $0, name: names[$0] ?? displayName($0)) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        progress(0, apps.count)
+        let index: [String: [String]]
+        do {
+            index = userIDs.isEmpty ? [:] : try ContainerLookup.readableContainers(
+                at: ContainerLookup.dataRoot, knownApps: userIDs
+            )
+        } catch {
+            index = [:]
+        }
+        let sharedIDs = Set(shared)
+        var matches: [Match] = []
         for (offset, app) in apps.enumerated() {
             try Task.checkCancellation()
             let containers = index[app.bundleID, default: []]
             var found: [LaunchImageSlot] = []
-            var limited = containers.isEmpty
-            for container in containers {
-                let folder = snapshotPath(in: container, bundleID: app.bundleID)
-                let parent = URL(fileURLWithPath: container).resolvingSymlinksInPath().path
-                guard URL(fileURLWithPath: folder).resolvingSymlinksInPath().path.hasPrefix(parent + "/") else {
-                    limited = true
-                    continue
-                }
+            var limited = userIDs.contains(app.bundleID) && containers.isEmpty
+            if sharedIDs.contains(app.bundleID) {
                 do {
-                    found += try readSlots(in: folder, requestAccess: false)
+                    found += try sharedSlots(for: app.bundleID, at: sharedRoot)
+                } catch {
+                    limited = true
+                }
+            }
+            for container in containers {
+                do {
+                    found += try privateSlots(in: container, bundleID: app.bundleID)
                 } catch {
                     limited = true
                 }
             }
             if limited { unavailable += 1 }
-            if !found.isEmpty { matches.append(Match(app: app, slots: found)) }
+            let slots = sortedSlots(found)
+            if !slots.isEmpty { matches.append(Match(app: app, slots: slots)) }
             progress(offset + 1, apps.count)
         }
         return ScanResult(matches: matches, unavailableCount: unavailable)
     }
 
-    static func slots(for app: LaunchImageApp) throws -> [LaunchImageSlot] {
-        guard let dir = launchDirectory(for: app.bundleID) else { return [] }
-        return try readSlots(in: dir, requestAccess: true)
+    static func slots(for app: LaunchImageApp, previouslyFound: [LaunchImageSlot] = []) throws -> [LaunchImageSlot] {
+        var found: [LaunchImageSlot] = []
+        var readError: Error?
+        if app.bundleID.hasPrefix("com.apple.") {
+            do {
+                try? Hotd0g.grant(sharedRoot)
+                found = try sharedSlots(for: app.bundleID, at: sharedRoot)
+            } catch {
+                readError = error
+            }
+        } else {
+            // Keep every private container already discovered by the full scan.
+            let previousContainers = previouslyFound.compactMap { slot in
+                slot.path.range(of: "/Library/SplashBoard/Snapshots/").map { String(slot.path[..<$0.lowerBound]) }
+            }
+            let current = ContainerLookup.dataContainer(forApp: app.bundleID)
+            for container in Set(previousContainers + [current].compactMap { $0 }) {
+                do { found += try privateSlots(in: container, bundleID: app.bundleID) }
+                catch { readError = error }
+            }
+        }
+        if found.isEmpty, let readError { throw readError }
+        return sortedSlots(found)
     }
 
-    private static func snapshotPath(in container: String, bundleID: String) -> String {
-        container + "/Library/SplashBoard/Snapshots/\(bundleID) - {DEFAULT GROUP}"
+    static func sharedBundleIDs(at root: String, requestAccess: Bool = false) throws -> [String] {
+        if requestAccess { try? Hotd0g.grant(root) }
+        return try entries(in: root).filter { id in
+            id.hasPrefix("com.apple.") && isBundleID(id) && isDirectory(root + "/" + id)
+        }
     }
 
-    private static func readSlots(in dir: String, requestAccess: Bool) throws -> [LaunchImageSlot] {
-        let fm = FileManager.default
-        let names: [String]
-        do { names = try fm.contentsOfDirectory(atPath: dir) }
+    static func sharedSlots(for bundleID: String, at root: String) throws -> [LaunchImageSlot] {
+        guard isBundleID(bundleID), bundleID.hasPrefix("com.apple.") else { return [] }
+        let appFolder = root + "/" + bundleID
+        guard isDirectory(appFolder) else { return [] }
+        var slots = try readSlots(in: appFolder, group: "", isSystem: true)
+        for name in try entries(in: appFolder) where name != "downscaled" {
+            let folder = appFolder + "/" + name
+            guard isDirectory(folder) else { continue }
+            slots += try readSlots(in: folder, group: name, isSystem: true)
+            let scaled = folder + "/downscaled"
+            if isDirectory(scaled) { slots += try readSlots(in: scaled, group: name, isSystem: true) }
+        }
+        let scaled = appFolder + "/downscaled"
+        if isDirectory(scaled) { slots += try readSlots(in: scaled, group: "", isSystem: true) }
+        return sortedSlots(slots)
+    }
+
+    private static func privateSlots(in container: String, bundleID: String) throws -> [LaunchImageSlot] {
+        let root = container + "/Library/SplashBoard/Snapshots"
+        let folder = root + "/\(bundleID) - {DEFAULT GROUP}"
+        let containerURL = URL(fileURLWithPath: container).resolvingSymlinksInPath()
+        guard URL(fileURLWithPath: folder).resolvingSymlinksInPath().path.hasPrefix(containerURL.path + "/")
+        else { return [] }
+        return try readSlots(in: folder, group: "", isSystem: false)
+    }
+
+    private static func entries(in folder: String) throws -> [String] {
+        do { return try FileManager.default.contentsOfDirectory(atPath: folder).filter { !$0.hasPrefix(".") } }
         catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             return []
         }
+    }
 
-        var out: [LaunchImageSlot] = []
-        for name in names where !name.hasPrefix(".") {
+    private static func isDirectory(_ path: String) -> Bool {
+        var info = stat()
+        return lstat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR
+    }
+
+    private static func isBundleID(_ value: String) -> Bool {
+        value.contains(".") && value.utf8.allSatisfy {
+            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || [45, 46, 95].contains($0)
+        }
+    }
+
+    private static func displayName(_ bundleID: String) -> String {
+        switch bundleID {
+        case "com.apple.Preferences": return L("Settings")
+        case "com.apple.camera": return L("Camera")
+        case "com.apple.mobileslideshow": return L("Photos")
+        case "com.apple.Spotlight": return "Spotlight"
+        default: return bundleID
+        }
+    }
+
+    private static func sortedSlots(_ slots: [LaunchImageSlot]) -> [LaunchImageSlot] {
+        var seen = Set<String>()
+        return slots.filter { seen.insert($0.path).inserted }.sorted {
+            if $0.isDownscaled != $1.isDownscaled { return !$0.isDownscaled }
+            return $0.path < $1.path
+        }
+    }
+
+    private static func readSlots(in dir: String, group: String, isSystem: Bool) throws -> [LaunchImageSlot] {
+        var slots: [LaunchImageSlot] = []
+        for name in try entries(in: dir) {
             guard imageExtensions.contains((name as NSString).pathExtension.lowercased()) else { continue }
             let full = dir + "/" + name
             var info = stat()
-            guard lstat(full, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_size > 0 else { continue }
-            let bounds: (Int, Int)
-            if requestAccess {
-                bounds = (try? dimensions(ofFileAt: full)) ?? (0, 0)
-            } else {
-                guard let data = try? Data(contentsOf: URL(fileURLWithPath: full), options: .mappedIfSafe) else {
-                    continue
-                }
-                bounds = (try? dimensions(data)) ?? (0, 0)
-            }
-            out.append(LaunchImageSlot(path: full, fileName: name, width: bounds.0, height: bounds.1,
-                                       bytes: Int64(info.st_size)))
+            guard lstat(full, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_size > 0,
+                  info.st_size <= maxImageBytes,
+                  let data = try? Data(contentsOf: URL(fileURLWithPath: full), options: .mappedIfSafe)
+            else { continue }
+            let bounds = (try? dimensions(data)) ?? (0, 0)
+            slots.append(LaunchImageSlot(path: full, fileName: name, width: bounds.0, height: bounds.1,
+                                        bytes: Int64(info.st_size), isSystemSnapshot: isSystem, groupName: group))
         }
-        return out.sorted { $0.path < $1.path }
+        return slots
     }
 
-    /// Locates `Library/SplashBoard/Snapshots/<bundleID> - {DEFAULT GROUP}/` by
-    /// resolving the app's data container with the shared App Caches lookup
-    /// (works even when the container metadata plist is unreadable), then
-    /// locating its SplashBoard snapshots folder.
-    private static func launchDirectory(for bundleID: String) -> String? {
-        guard let container = ContainerLookup.dataContainer(forApp: bundleID) else { return nil }
-        let dir = snapshotPath(in: container, bundleID: bundleID)
-        try? Hotd0g.grant(dir)
-        var st = stat()
-        if lstat(dir, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR { return dir }
+    private static func isAppleSnapshot(_ data: Data) -> Bool {
+        data.starts(with: [0x41, 0x41, 0x50, 0x4c, 0x0d, 0x0a, 0x1a, 0x0a])
+    }
+
+    /// Decodes only the visible row's preview, outside the main actor.
+    static func previewImage(for slot: LaunchImageSlot, maximumSize: Int = 280) -> UIImage? {
+        guard !Task.isCancelled, let bytes = try? readSnapshot(slot) else { return nil }
+        if let source = CGImageSourceCreateWithData(bytes as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+           let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+               kCGImageSourceCreateThumbnailFromImageAlways: true,
+               kCGImageSourceCreateThumbnailWithTransform: true,
+               kCGImageSourceThumbnailMaxPixelSize: maximumSize,
+               kCGImageSourceShouldCacheImmediately: true
+           ] as CFDictionary) {
+            return UIImage(cgImage: thumbnail)
+        }
+        if isAppleSnapshot(bytes) {
+            guard let image = try? SnapshotATX.image(bytes) else { return nil }
+            let ratio = min(1, Double(maximumSize) / Double(max(image.width, image.height)))
+            let width = max(1, Int(Double(image.width) * ratio))
+            let height = max(1, Int(Double(image.height) * ratio))
+            guard let colorSpace = image.colorSpace,
+                  let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: 0, space: colorSpace,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            context.interpolationQuality = .high
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return context.makeImage().map { UIImage(cgImage: $0) }
+        }
         return nil
     }
 
-    /// Reads a launch image for preview. AAPL/KTX files are decoded by UIImage;
-    /// PNG/JPEG decode directly.
-    static func previewImage(for slot: LaunchImageSlot) -> UIImage? {
-        guard let bytes = try? Hotd0g.readOptional(slot.path) else { return nil }
-        return UIImage(data: bytes)
+    private static func readSnapshot(_ slot: LaunchImageSlot) throws -> Data {
+        var info = stat()
+        let url = URL(fileURLWithPath: slot.path)
+        guard lstat(slot.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+              info.st_size > 0, info.st_size <= maxImageBytes,
+              normalizedVarPath(url.resolvingSymlinksInPath().path) == normalizedVarPath(url.path)
+        else { throw LaunchImagesError.notFound }
+        return try Data(contentsOf: url, options: .mappedIfSafe)
+    }
+
+    private static func normalizedVarPath(_ path: String) -> String {
+        // Foundation may return /var even when the scan used /private/var.
+        path == "/private/var" || path.hasPrefix("/private/var/") ? String(path.dropFirst(8)) : path
     }
 
     // MARK: - Apply / Restore
 
-    /// Replaces `slot` with `photo`, re-encoded to the original's exact pixel
-    /// size as PNG (iOS re-decodes it in place of the AAPL/KTX original). Keeps a
-    /// one-time backup of the original under Samae's app support.
-    static func apply(_ photo: UIImage, to slot: LaunchImageSlot, in app: LaunchImageApp) throws {
+    /// Preserves the original snapshot format and dimensions, including when a
+    /// previous build left PNG data in a snapshot with a saved AAPL original.
+    static func apply(_ photo: Data, to slot: LaunchImageSlot, in app: LaunchImageApp) throws {
         SamaeLog.shared.append("[launch] store.apply \(app.bundleID) \(slot.fileName) \(slot.width)x\(slot.height)")
-        guard slot.width > 0, slot.height > 0 else { throw LaunchImagesError.notFound }
-        guard let photoData = photo.pngData() ?? photo.jpegData(compressionQuality: 1) else {
-            throw LaunchImagesError.encodeFailed
-        }
-        let encoded = try render(photoData, width: slot.width, height: slot.height)
+        let original = try readSnapshot(slot)
+        let (width, height) = try dimensions(original)
+        guard (width, height) == (slot.width, slot.height) else { throw LaunchImagesError.notFound }
+        let backup = backupURL(for: slot, bundleID: app.bundleID)
+        let formatSource = (try? Data(contentsOf: backup, options: .mappedIfSafe)) ?? original
+        let type = try imageType(formatSource)
+        let encoded = try render(photo, width: width, height: height, type: type)
         SamaeLog.shared.append("[launch] rendered \(encoded.count) bytes (limit \(maxImageBytes))")
         guard encoded.count <= maxImageBytes else { throw LaunchImagesError.tooLarge }
-        try backupIfNeeded(slot: slot, bundleID: app.bundleID)
+        try backupIfNeeded(original, slot: slot, bundleID: app.bundleID)
         try Hotd0g.write(slot.path, encoded)
+        guard try readSnapshot(slot) == encoded else { throw LaunchImagesError.verificationFailed }
         SamaeLog.shared.append("[launch] wrote \(encoded.count) bytes to \(slot.path)")
     }
 
     static func restore(_ slot: LaunchImageSlot, in app: LaunchImageApp) throws {
         let url = backupURL(for: slot, bundleID: app.bundleID)
-        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        guard FileManager.default.fileExists(atPath: url.path) else { throw LaunchImagesError.notFound }
+        _ = try readSnapshot(slot)
         try Hotd0g.write(slot.path, try Data(contentsOf: url))
     }
 
@@ -206,7 +329,7 @@ enum LaunchImagesStore {
     /// Deletes one launch-snapshot file. iOS recreates it on the app's next
     /// launch. The kept backup for that slot is cleared too.
     static func delete(_ slot: LaunchImageSlot, in app: LaunchImageApp) throws {
-        try? Hotd0g.grant((slot.path as NSString).deletingLastPathComponent)
+        _ = try readSnapshot(slot)
         try Hotd0g.remove(slot.path)
         clearBackup(for: slot, in: app)
     }
@@ -214,13 +337,11 @@ enum LaunchImagesStore {
     /// Deletes every launch-snapshot file for an app. Returns how many were
     /// removed. iOS recreates them the next time the app launches.
     @discardableResult
-    static func deleteAll(for app: LaunchImageApp) throws -> Int {
-        let found = try slots(for: app)
+    static func deleteAll(for app: LaunchImageApp, previouslyFound: [LaunchImageSlot]) throws -> Int {
+        let found = try slots(for: app, previouslyFound: previouslyFound)
         var count = 0
         for slot in found {
-            try? Hotd0g.grant((slot.path as NSString).deletingLastPathComponent)
-            do { try Hotd0g.remove(slot.path); count += 1 } catch { continue }
-            clearBackup(for: slot, in: app)
+            do { try delete(slot, in: app); count += 1 } catch { continue }
         }
         return count
     }
@@ -233,10 +354,9 @@ enum LaunchImagesStore {
         return folder.appendingPathComponent(pathHash(slot.path) + "_" + slot.fileName)
     }
 
-    private static func backupIfNeeded(slot: LaunchImageSlot, bundleID: String) throws {
+    private static func backupIfNeeded(_ original: Data, slot: LaunchImageSlot, bundleID: String) throws {
         let url = backupURL(for: slot, bundleID: bundleID)
         if FileManager.default.fileExists(atPath: url.path) { return }
-        guard let original = try Hotd0g.readOptional(slot.path) else { return }
         try original.write(to: url, options: .atomic)
     }
 
@@ -248,17 +368,12 @@ enum LaunchImagesStore {
 
     // MARK: - Image dimensions & rendering (ports GestaltX's AAPL/KTX handling)
 
-    private static func dimensions(ofFileAt path: String) throws -> (Int, Int) {
-        guard let raw = try Hotd0g.readOptional(path) else { throw LaunchImagesError.notFound }
-        return try dimensions(Data(raw))   // normalize slice indices to 0-based
-    }
-
     /// Pixel size of a launch image. AAPL (Apple's KTX-like launch container)
     /// stores width/height in its HEAD chunk; everything else goes through
     /// ImageIO.
     private static func dimensions(_ data: Data) throws -> (Int, Int) {
         let width: Int, height: Int
-        if data.count >= 48, data.prefix(8) == Data([0x41, 0x41, 0x50, 0x4c, 0x0d, 0x0a, 0x1a, 0x0a]) {
+        if data.count >= 48, isAppleSnapshot(data) {
             func word(_ offset: Int) -> Int {
                 data[offset..<(offset + 4)].enumerated().reduce(0) { $0 | Int($1.element) << ($1.offset * 8) }
             }
@@ -275,9 +390,22 @@ enum LaunchImagesStore {
         return (width, height)
     }
 
+    private static func imageType(_ data: Data) throws -> String {
+        if isAppleSnapshot(data) { return "com.apple.atx" }
+        if data.starts(with: [0xAB, 0x4B, 0x54, 0x58, 0x20, 0x31, 0x31, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]) {
+            return "org.khronos.ktx"
+        }
+        if data.starts(with: [0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]) {
+            return "org.khronos.ktx2"
+        }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let type = CGImageSourceGetType(source) else { throw LaunchImagesError.unsupportedFormat }
+        return type as String
+    }
+
     /// Aspect-fills `photo` into `width`×`height` on a black background and
-    /// returns PNG bytes.
-    private static func render(_ photo: Data, width: Int, height: Int) throws -> Data {
+    /// encodes it in the requested snapshot format.
+    private static func render(_ photo: Data, width: Int, height: Int, type: String) throws -> Data {
         guard width > 0, height > 0, width <= 4096, height <= 4096,
               let source = CGImageSourceCreateWithData(photo as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -286,8 +414,9 @@ enum LaunchImagesStore {
                   kCGImageSourceThumbnailMaxPixelSize: max(width, height),
                   kCGImageSourceShouldCacheImmediately: true
               ] as CFDictionary),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                      bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bytesPerRow: width * 4, space: space,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
             throw LaunchImagesError.encodeFailed
         }
@@ -299,11 +428,15 @@ enum LaunchImagesStore {
         context.draw(image, in: CGRect(x: (CGFloat(width) - w) / 2, y: (CGFloat(height) - h) / 2, width: w, height: h))
         guard let result = context.makeImage() else { throw LaunchImagesError.encodeFailed }
         let out = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil) else {
-            throw LaunchImagesError.encodeFailed
+        guard let dest = CGImageDestinationCreateWithData(out, type as CFString, 1, nil) else {
+            throw LaunchImagesError.unsupportedFormat
         }
         CGImageDestinationAddImage(dest, result, nil)
         guard CGImageDestinationFinalize(dest) else { throw LaunchImagesError.encodeFailed }
-        return out as Data
+        let encoded = out as Data
+        guard try imageType(encoded) == type, try dimensions(encoded) == (width, height) else {
+            throw LaunchImagesError.encodeFailed
+        }
+        return encoded
     }
 }

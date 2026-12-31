@@ -22,7 +22,10 @@ struct AppsView: View {
                     destination: AnyView(SpringBoardTool(domains: [.preferences], titleKey: "Settings", onlyGroups: ["Settings"], flatGroups: true))),
                 SamaeToolEntry(icon: "phone.fill", tint: .green,
                     title: L("Phone"), detail: L("Hidden Phone app options"),
-                    destination: AnyView(SpringBoardTool(domains: [.mobilePhone, .coreTelephony], titleKey: "Phone", onlyGroups: ["Phone"], flatGroups: true))),
+                    destination: AnyView(SpringBoardTool(domains: [.globalPreferences, .mobilePhone, .coreTelephony, .telephonyUtilities, .telephonyPreferences, .cameraCapture, .callHistory], titleKey: "Phone", onlyGroups: ["Phone", "Call History"], flatGroups: true))),
+                SamaeToolEntry(icon: "photo.stack", tint: .yellow,
+                    title: L("Photos"), detail: L("Hidden Photos app options"),
+                    destination: AnyView(SpringBoardTool(domains: [.mobileSlideshow, .preferences], titleKey: "Photos", onlyGroups: ["Photos"], flatGroups: true))),
                 SamaeToolEntry(icon: "photo.on.rectangle", tint: .pink,
                     title: L("App Launch Images"), detail: L("Replace per-app launch artwork"),
                     destination: AnyView(LaunchImagesView())),
@@ -32,12 +35,6 @@ struct AppsView: View {
                 SamaeToolEntry(icon: "tray.full.fill", tint: .teal,
                     title: L("App Caches"), detail: L("Scan and clear cached files by app"),
                     destination: AnyView(AppCachesView())),
-                SamaeToolEntry(icon: "externaldrive.fill", tint: .indigo,
-                    title: L("App Data Backups"), detail: L("Export and restore app documents and preferences"),
-                    destination: AnyView(AppDataBackupView())),
-                SamaeToolEntry(icon: "square.grid.2x2.fill", tint: .indigo,
-                    title: L("System Apps"), detail: L("Open hidden apps or add them to the Home Screen"),
-                    destination: AnyView(SystemAppsTool())),
             ])
     }
 }
