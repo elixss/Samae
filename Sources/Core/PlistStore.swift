@@ -84,6 +84,7 @@ final class PlistStore {
 
     let accessMethod = "hotd0g · Library/Preferences"
     private let recordKey = "Samae.prefs.written.v1"
+    private let mutationLock = NSLock()
 
     // MARK: - Keys Samae has written (for restore)
 
@@ -122,10 +123,43 @@ final class PlistStore {
             return
         }
         let url = snapshotURL(domain)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                withIntermediateDirectories: true)
         let bytes = try PropertyListSerialization.data(fromPropertyList: saved, format: .binary, options: 0)
-        try bytes.write(to: url, options: .atomic)
+        try persistSnapshotBytes(bytes, at: url)
+    }
+
+    private func persistSnapshotBytes(_ bytes: Data?, at url: URL) throws {
+        let parent = url.deletingLastPathComponent()
+        if let bytes {
+            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+            try bytes.write(to: url, options: .atomic)
+            guard try Data(contentsOf: url) == bytes else {
+                throw PlistStoreError.io("preference backup failed readback")
+            }
+            let backupFD = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+            guard backupFD >= 0 else { throw PlistStoreError.io("preference backup could not be opened") }
+            defer { _ = close(backupFD) }
+            guard fsync(backupFD) == 0 else {
+                throw PlistStoreError.io("preference backup could not be synced")
+            }
+        } else {
+            do {
+                try FileManager.default.removeItem(at: url)
+            } catch CocoaError.fileNoSuchFile {
+                return
+            }
+            guard try StoredFile.readIfPresent(url) == nil else {
+                throw PlistStoreError.io("preference backup removal failed readback")
+            }
+        }
+        let backupDirectoryFD = open(parent.path,
+                                     O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard backupDirectoryFD >= 0 else {
+            throw PlistStoreError.io("preference backup directory could not be opened")
+        }
+        defer { _ = close(backupDirectoryFD) }
+        guard fsync(backupDirectoryFD) == 0 else {
+            throw PlistStoreError.io("preference backup directory could not be synced")
+        }
     }
 
     private func clearRecorded(_ domain: PlistDomain) {
@@ -209,6 +243,8 @@ final class PlistStore {
     @discardableResult
     func write(_ domain: PlistDomain, changes: [String: Any?], log: (String) -> Void) throws -> Bool {
         guard !changes.isEmpty else { return false }
+        mutationLock.lock()
+        defer { mutationLock.unlock() }
         for (key, value) in changes {
             SamaeLog.shared.append("[prefs] set \(key) = \(value.map { "\($0)" } ?? "<remove>") in \(domain.fileName)")
         }
@@ -217,10 +253,13 @@ final class PlistStore {
         // flush again after so it reloads our new values from disk and bumps the
         // domain's shared-memory generation counter for running processes.
         flushPreferencesDaemon(for: domain)
+        // A failure after rename can still have changed the live file. Reload
+        // even on that path; the per-key snapshot remains available to retry.
+        defer {
+            flushPreferencesDaemon(for: domain)
+            postDarwinNotifications(for: domain)
+        }
         try writeFileFallback(domain, changes: changes, captureOriginals: true, log: log)
-        flushPreferencesDaemon(for: domain)
-        // Tell the owning daemon to reload now so the change is live without a reboot.
-        postDarwinNotifications(for: domain)
         return false
     }
 
@@ -232,30 +271,43 @@ final class PlistStore {
         } catch {
             throw PlistStoreError.io("Library grant failed: \(error.localizedDescription)")
         }
-        let path = "/private/var/mobile/Library/Preferences/" + domain.fileName
-        let url = URL(fileURLWithPath: path)
-        let existing = try StoredFile.readIfPresent(url)
-        var dict = try existing.map { try StoredFile.dictionary($0, at: url) } ?? [:]
-        if captureOriginals {
-            try snapshot(domain, keys: Array(changes.keys), current: dict)
-        }
-        for (key, value) in changes {
-            if let value {
-                dict[key] = value
-            } else {
-                dict.removeValue(forKey: key)
-            }
-        }
-        guard let data = try? PropertyListSerialization.data(fromPropertyList: dict, format: .binary, options: 0) else {
-            throw PlistStoreError.io("could not encode \(domain.fileName)")
-        }
+        let directory = URL(fileURLWithPath: "/private/var/mobile/Library/Preferences",
+                            isDirectory: true)
+        let url = directory.appendingPathComponent(domain.fileName)
+        let backupURL = snapshotURL(domain)
+        let priorSnapshot = captureOriginals ? try StoredFile.readIfPresent(backupURL) : nil
+        var snapshotAttempted = false
+        var committed = false
         do {
-            try data.write(to: url)
-        } catch {
-            throw PlistStoreError.io("\(domain.fileName) is not writable: \(error.localizedDescription)")
-        }
-        guard try Data(contentsOf: url) == data else {
-            throw PlistStoreError.io("verification failed: \(domain.fileName)")
+            try PreferenceFileTransaction.replace(in: directory, fileName: domain.fileName,
+                                                  onCommit: { committed = true }) { existing in
+                var dict = try existing.map { try StoredFile.dictionary($0, at: url) } ?? [:]
+                if captureOriginals {
+                    snapshotAttempted = true
+                    try snapshot(domain, keys: Array(changes.keys), current: dict)
+                }
+                for (key, value) in changes {
+                    if let value {
+                        dict[key] = value
+                    } else {
+                        dict.removeValue(forKey: key)
+                    }
+                }
+                guard let data = try? PropertyListSerialization.data(
+                    fromPropertyList: dict, format: .binary, options: 0) else {
+                    throw PlistStoreError.io("could not encode \(domain.fileName)")
+                }
+                return data
+            }
+        } catch let writeError {
+            if snapshotAttempted && !committed {
+                do {
+                    try persistSnapshotBytes(priorSnapshot, at: backupURL)
+                } catch let backupError {
+                    throw PlistStoreError.io("\(domain.fileName): \(writeError.localizedDescription); backup rollback failed: \(backupError.localizedDescription)")
+                }
+            }
+            throw PlistStoreError.io("\(domain.fileName): \(writeError.localizedDescription)")
         }
         SamaeLog.shared.append("[prefs] wrote \(changes.count) key(s) directly to \(domain.fileName) — reboot required")
         log("wrote \(changes.count) key(s) directly to \(domain.fileName) (reboot required)")
@@ -267,6 +319,8 @@ final class PlistStore {
     /// behavior and restore exact pre-edit values for newly tracked keys.
     @discardableResult
     func restore(_ domain: PlistDomain, log: (String) -> Void) throws -> Bool {
+        mutationLock.lock()
+        defer { mutationLock.unlock() }
         let saved = try originals(domain)
         var changes: [String: Any?] = [:]
         for key in recordedKeys(domain) {
@@ -278,7 +332,19 @@ final class PlistStore {
         guard !changes.isEmpty else {
             return false
         }
+        flushPreferencesDaemon(for: domain)
+        var reloaded = false
+        defer {
+            if !reloaded {
+                // A failed post-rename verification still needs a cache flush.
+                flushPreferencesDaemon(for: domain)
+                postDarwinNotifications(for: domain)
+            }
+        }
         try writeFileFallback(domain, changes: changes, captureOriginals: false, log: log)
+        flushPreferencesDaemon(for: domain)
+        postDarwinNotifications(for: domain)
+        reloaded = true
         if !saved.isEmpty {
             try FileManager.default.removeItem(at: snapshotURL(domain))
         }
